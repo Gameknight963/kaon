@@ -81,7 +81,7 @@ unsafe fn utf8<'a>(ptr: *const c_char) -> Option<&'a str> {
     unsafe { CStr::from_ptr(ptr) }.to_str().ok()
 }
 
-#[unsafe(no_mangle)]
+#[unsafe(export_name = "KaonDocument_SetText")]
 unsafe extern "C" fn kaon_set_text(
     doc: *mut BaseDocument,
     id: *const c_char,
@@ -105,7 +105,7 @@ unsafe extern "C" fn kaon_set_text(
     .map_or(1, |_| 0)
 }
 
-#[unsafe(no_mangle)]
+#[unsafe(export_name = "Kaon_Run")]
 unsafe extern "C" fn kaon_run(
     title: *const c_char,
     html: *const c_char,

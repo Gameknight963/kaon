@@ -2,13 +2,13 @@
 #include <stdio.h>
 #include <string.h>
 
-static void clicked(kaon_document *doc, const char *id, void *user) {
+static void OnClick(KaonDocument *doc, const char *id, void *user) {
     if (strcmp(id, "increment") != 0) return;
 
     unsigned *count = user;
     char value[32];
     snprintf(value, sizeof value, "%u", ++*count);
-    if (kaon_set_text(doc, "value", value) != 0)
+    if (KaonDocument_SetText(doc, "value", value) != 0)
         fputs("Could not update the counter\n", stderr);
 }
 
@@ -24,5 +24,5 @@ int main(void) {
         " border-radius: 8px; background: #9affe0; color: #10251f; }"
         "button:hover { background: #ccffee; }"
         "</style><div id='value'>0</div><button id='increment'>Add one</button>";
-    return kaon_run("Kaon Counter", html, clicked, &count);
+    return Kaon_Run("Kaon Counter", html, OnClick, &count);
 }
