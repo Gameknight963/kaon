@@ -29,6 +29,10 @@ unsafe extern "C" fn set_text_n(node: Node, text: *const c_char, length: usize) 
 fn replace_text(node: Node, text: Outcome<&str>) -> Status {
     node.edit(|dom, id, clicks| {
         let text = text?;
+        if dom.get_node(id).unwrap().is_text_node() {
+            dom.mutate().set_node_text(id, text);
+            return Ok(());
+        }
         let mut edit = dom.mutate();
         for child in edit.child_ids(id) {
             edit.remove_and_drop_node_with(child, &mut |n| {
@@ -43,30 +47,28 @@ fn replace_text(node: Node, text: Outcome<&str>) -> Status {
     })
 }
 
-// Keep the DOM borrow local. Empty elements and single text children need
-// no intermediate allocation. Blitz joins mixed content in document order.
-fn with_text<T>(node: Node, read: impl FnOnce(&str) -> T) -> Option<T> {
-    boundary(|| {
-        APP.with_borrow_mut(|app| {
-            let window = app.document(node.document).ok()?;
-            let dom = window.dom.try_borrow().ok()?;
-            let element = dom.get_node(node.resolve(&dom).ok()?)?;
-            let text = match &element.children[..] {
-                [] => Cow::Borrowed(""),
-                [child] if element.with(*child).is_text_node() => {
-                    Cow::Borrowed(element.with(*child).text_data()?.content.as_str())
-                }
-                _ => Cow::Owned(element.text_content()),
-            };
-            if text.as_bytes().contains(&0) {
-                return None;
-            }
-            Some(read(&text))
-        })
-    })
+// Borrow the common single-string cases and let Blitz join mixed content.
+fn content(n: &blitz_dom::Node) -> Cow<'_, str> {
+    if let Some(text) = n.text_data() {
+        return Cow::Borrowed(&text.content);
+    }
+    match &n.children[..] {
+        [] => Cow::Borrowed(""),
+        [child] if let Some(text) = n.with(*child).text_data() => Cow::Borrowed(&text.content),
+        _ => Cow::Owned(n.text_content()),
+    }
 }
 
-// Caller guarantees space for text.len() bytes plus the terminator.
+#[unsafe(export_name = "KaonNode_GetText")]
+unsafe extern "C" fn get_text(node: Node, buffer: *mut c_char, capacity: usize) -> usize {
+    unsafe { copy_string(node, buffer, capacity, |n| Some(content(n))) }
+}
+
+#[unsafe(export_name = "KaonNode_GetTextAlloc")]
+extern "C" fn get_text_alloc(node: Node) -> *mut c_char {
+    alloc_string(node, |n| Some(content(n)))
+}
+
 unsafe fn write_text(buffer: *mut c_char, text: &str) {
     unsafe {
         ptr::copy_nonoverlapping(text.as_ptr(), buffer.cast(), text.len());
@@ -74,20 +76,28 @@ unsafe fn write_text(buffer: *mut c_char, text: &str) {
     }
 }
 
-#[unsafe(export_name = "KaonNode_GetText")]
-unsafe extern "C" fn get_text(node: Node, buffer: *mut c_char, capacity: usize) -> usize {
+pub(super) unsafe fn copy_string(
+    node: Node,
+    buffer: *mut c_char,
+    capacity: usize,
+    get: impl FnOnce(&blitz_dom::Node) -> Option<Cow<'_, str>>,
+) -> usize {
     if capacity != 0 {
         if buffer.is_null() {
             return usize::MAX;
         }
         unsafe { buffer.write(0) };
     }
-    with_text(node, |text| {
+    node.read(|_, n| {
+        let text = get(n)?;
+        if text.as_bytes().contains(&0) {
+            return None;
+        }
         if capacity != 0 {
             let end = text.floor_char_boundary(capacity - 1);
             unsafe { write_text(buffer, &text[..end]) };
         }
-        text.len()
+        Some(text.len())
     })
     .unwrap_or(usize::MAX)
 }
@@ -98,14 +108,20 @@ unsafe extern "C" {
     fn free(ptr: *mut c_void);
 }
 
-#[unsafe(export_name = "KaonNode_GetTextAlloc")]
-extern "C" fn get_text_alloc(node: Node) -> *mut c_char {
-    with_text(node, |text| {
+pub(super) fn alloc_string(
+    node: Node,
+    get: impl FnOnce(&blitz_dom::Node) -> Option<Cow<'_, str>>,
+) -> *mut c_char {
+    node.read(|_, n| {
+        let text = get(n)?;
+        if text.as_bytes().contains(&0) {
+            return None;
+        }
         let buffer = unsafe { malloc(text.len() + 1) }.cast::<c_char>();
         if !buffer.is_null() {
-            unsafe { write_text(buffer, text) };
+            unsafe { write_text(buffer, &text) };
         }
-        buffer
+        Some(buffer)
     })
     .unwrap_or(ptr::null_mut())
 }

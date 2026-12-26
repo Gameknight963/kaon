@@ -10,7 +10,7 @@
 int main(void) {
     KaonApplication app = KaonApplication_Create();
     KaonWindow window = KaonWindow_Create(app, "Text", "<div id='n'>A<b>B</b>C</div>");
-    KaonNode node = KaonDocument_GetElementById(KaonWindow_GetDocument(window), "n");
+    KaonNode node = KaonDocument_GetElementById(KaonWindow_GetDocument(window), "n").Node;
     char buffer[8];
     CHECK(KaonNode_GetText(node, buffer, sizeof buffer) == 3);
     CHECK(strcmp(buffer, "ABC") == 0);

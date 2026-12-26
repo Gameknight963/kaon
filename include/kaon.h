@@ -15,13 +15,22 @@ typedef struct KaonApplication { uint64_t Id; } KaonApplication;
 typedef struct KaonWindow { uint64_t Id; } KaonWindow;
 typedef struct KaonDocument { uint64_t Id; } KaonDocument;
 typedef struct KaonNode { KaonDocument Document; uint64_t Id; } KaonNode;
+/* Element.Node is the same handle, with no allocation or ownership transfer. */
+typedef struct KaonElement { KaonNode Node; } KaonElement;
+
+typedef enum KaonNodeType {
+    KaonNodeType_Invalid = 0,
+    KaonNodeType_Element = 1,
+    KaonNodeType_Text = 3
+} KaonNodeType;
 
 typedef enum KaonResult {
     KaonOk = 0,
     KaonInvalidHandle,
     KaonInvalidArgument,
     KaonInvalidState,
-    KaonError
+    KaonError,
+    KaonInvalidNodeType
 } KaonResult;
 
 /* One application per UI thread. Run once per process. Run opens all its
@@ -42,10 +51,23 @@ KaonWindow KaonWindow_Create(KaonApplication app, const char *title, const char 
 KaonDocument KaonWindow_GetDocument(KaonWindow window);
 KaonResult KaonWindow_Destroy(KaonWindow window);
 
-KaonNode KaonDocument_GetElementById(KaonDocument document, const char *id);
+KaonElement KaonDocument_GetDocumentElement(KaonDocument document);
+KaonElement KaonDocument_GetBody(KaonDocument document);
+KaonElement KaonDocument_GetElementById(KaonDocument document, const char *id);
+KaonElement KaonDocument_QuerySelector(KaonDocument document, const char *selector);
+/* New nodes start detached and belong to the document. */
+KaonElement KaonDocument_CreateElement(KaonDocument document, const char *tagName);
+KaonNode KaonDocument_CreateTextNode(KaonDocument document, const char *text);
+
 int KaonNode_IsValid(KaonNode node);
-/* Both setters replace the children with plain text. SetTextN reads exactly
- * length bytes without a terminator. Embedded NULs and invalid UTF-8 are
+KaonNodeType KaonNode_GetType(KaonNode node);
+/* Returns a zero handle for text nodes and invalid handles. */
+KaonElement KaonNode_AsElement(KaonNode node);
+/* The document element and detached nodes have no parent node. */
+KaonNode KaonNode_GetParent(KaonNode node);
+/* Setters update text nodes in place or replace an element's children.
+ * SetTextN reads exactly length bytes without a terminator.
+ * Embedded NULs and invalid UTF-8 are
  * rejected. Passing NULL with length zero clears the text. */
 KaonResult KaonNode_SetText(KaonNode node, const char *text);
 KaonResult KaonNode_SetTextN(KaonNode node, const char *text, size_t length);
@@ -62,8 +84,21 @@ char *KaonNode_GetTextAlloc(KaonNode node);
 /* Accepts NULL or a live allocation returned by Kaon. */
 void Kaon_Free(void *ptr);
 
+/* Selectors search descendants only. A miss or invalid selector returns zero.
+ * HTML tag names are lowercase. String getters follow GetText
+ * and GetTextAlloc. Missing attributes return SIZE_MAX or NULL, respectively. */
+KaonElement KaonElement_QuerySelector(KaonElement element, const char *selector);
+size_t KaonElement_GetTagName(KaonElement element, char *buffer, size_t capacity);
+char *KaonElement_GetTagNameAlloc(KaonElement element);
+int KaonElement_HasAttribute(KaonElement element, const char *name);
+size_t KaonElement_GetAttribute(KaonElement element, const char *name, char *buffer, size_t capacity);
+char *KaonElement_GetAttributeAlloc(KaonElement element, const char *name);
+KaonResult KaonElement_SetAttribute(KaonElement element, const char *name, const char *value);
+KaonResult KaonElement_RemoveAttribute(KaonElement element, const char *name);
+
 /* Remove detaches without destroying. AppendChild moves an existing subtree
- * within the same document. Destroy invalidates every handle in the subtree. */
+ * under an element in the same document. Destroy invalidates every handle
+ * in the subtree. */
 KaonResult KaonNode_Remove(KaonNode node);
 KaonResult KaonNode_AppendChild(KaonNode parent, KaonNode child);
 KaonResult KaonNode_Destroy(KaonNode node);

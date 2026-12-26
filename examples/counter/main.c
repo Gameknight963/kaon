@@ -25,18 +25,24 @@ int main(void) {
         "button { font-size: 18px; padding: 12px 32px; border: none;"
         " border-radius: 8px; background: #9affe0; color: #10251f; }"
         "button:hover { background: #ccffee; }"
-        "</style><div id='value'>0</div><button id='increment'>Add one</button>";
+        "</style>";
     KaonApplication app = KaonApplication_Create();
     KaonWindow window = KaonWindow_Create(app, "Kaon Counter", html);
     KaonDocument doc = KaonWindow_GetDocument(window);
-    KaonNode button = KaonDocument_GetElementById(doc, "increment");
-    Counter counter = {KaonDocument_GetElementById(doc, "value"), 0};
+    KaonElement body = KaonDocument_GetBody(doc);
+    KaonElement value = KaonDocument_CreateElement(doc, "div");
+    KaonElement button = KaonDocument_CreateElement(doc, "button");
+    KaonNode label = KaonDocument_CreateTextNode(doc, "Add one");
+    Counter counter = {KaonDocument_CreateTextNode(doc, "0"), 0};
 
-    KaonResult result = KaonNode_SetOnClick(button, OnClick, &counter);
-    if (result == KaonOk && KaonNode_IsValid(counter.Value))
+    KaonResult result = KaonError;
+    if (KaonElement_SetAttribute(value, "id", "value") == KaonOk &&
+        KaonNode_AppendChild(value.Node, counter.Value) == KaonOk &&
+        KaonNode_AppendChild(button.Node, label) == KaonOk &&
+        KaonNode_AppendChild(body.Node, value.Node) == KaonOk &&
+        KaonNode_AppendChild(body.Node, button.Node) == KaonOk &&
+        KaonNode_SetOnClick(button.Node, OnClick, &counter) == KaonOk)
         result = KaonApplication_Run(app);
-    else
-        result = KaonError;
     KaonApplication_Destroy(app);
     return result;
 }

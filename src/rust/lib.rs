@@ -46,6 +46,7 @@ enum Status {
     InvalidState,
     #[default]
     Error,
+    InvalidNodeType,
 }
 type Outcome<T> = Result<T, Status>;
 
@@ -215,36 +216,54 @@ extern "C" fn get_document(id: Handle) -> Handle {
     boundary(|| APP.with_borrow(|app| app.windows.get(&id).map(|w| w.document).unwrap_or_default()))
 }
 
-#[unsafe(export_name = "KaonDocument_GetElementById")]
-unsafe extern "C" fn find(document: Handle, name: *const c_char) -> Node {
-    boundary(|| {
-        APP.with_borrow_mut(|app| {
-            let Ok(window) = app.document(document) else {
-                return Node::default();
-            };
-            let Ok(name) = (unsafe { utf8(name) }) else {
-                return Node::default();
-            };
-            window
-                .dom
-                .borrow()
-                .get_element_by_id(name)
-                .map(|id| Node {
-                    document,
-                    id: id.as_u64(),
-                })
-                .unwrap_or_default()
+#[repr(C)]
+#[derive(Copy, Clone, Default)]
+struct Element {
+    node: Node,
+}
+
+#[repr(C)]
+#[derive(Default, PartialEq)]
+enum NodeType {
+    #[default]
+    Invalid = 0,
+    Element = 1,
+    Text = 3,
+}
+
+impl Handle {
+    fn with_dom<T>(self, f: impl FnOnce(&mut BaseDocument) -> Option<T>) -> Option<T> {
+        boundary(|| {
+            APP.with_borrow_mut(|app| {
+                let window = app.document(self).ok()?;
+                let mut dom = window.dom.try_borrow_mut().ok()?;
+                f(&mut dom)
+            })
         })
-    })
+    }
+
+    fn node(self, id: NodeId) -> Node {
+        Node {
+            document: self,
+            id: id.as_u64(),
+        }
+    }
 }
 
 impl Node {
     fn resolve(self, dom: &BaseDocument) -> Outcome<NodeId> {
         let id = NodeId::from_u64(self.id);
         dom.get_node(id)
-            .filter(|n| n.is_element())
+            .filter(|n| n.is_element() || n.is_text_node())
             .ok_or(Status::InvalidHandle)?;
         Ok(id)
+    }
+
+    fn read<T>(self, f: impl FnOnce(&BaseDocument, &blitz_dom::Node) -> Option<T>) -> Option<T> {
+        self.document.with_dom(|dom| {
+            let id = self.resolve(dom).ok()?;
+            f(dom, dom.get_node(id)?)
+        })
     }
 
     fn edit(
@@ -267,7 +286,37 @@ impl Node {
 
 #[unsafe(export_name = "KaonNode_IsValid")]
 extern "C" fn valid(node: Node) -> c_int {
-    (node.edit(|_, _, _| Ok(())) == Status::Ok) as c_int
+    (node_type(node) != NodeType::Invalid) as c_int
+}
+
+#[unsafe(export_name = "KaonNode_GetType")]
+extern "C" fn node_type(node: Node) -> NodeType {
+    node.read(|_, n| {
+        Some(if n.is_element() {
+            NodeType::Element
+        } else {
+            NodeType::Text
+        })
+    })
+    .unwrap_or_default()
+}
+
+#[unsafe(export_name = "KaonNode_AsElement")]
+extern "C" fn as_element(node: Node) -> Element {
+    if node_type(node) == NodeType::Element {
+        Element { node }
+    } else {
+        Element::default()
+    }
+}
+
+#[unsafe(export_name = "KaonNode_GetParent")]
+extern "C" fn parent(node: Node) -> Node {
+    node.read(|dom, n| {
+        let parent = dom.get_node(n.parent?)?;
+        parent.is_element().then(|| node.document.node(parent.id))
+    })
+    .unwrap_or_default()
 }
 
 #[unsafe(export_name = "KaonNode_SetOnClick")]
@@ -313,6 +362,9 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
             return Err(Status::InvalidArgument);
         }
         let child = child.resolve(dom)?;
+        if !dom.get_node(id).unwrap().is_element() {
+            return Err(Status::InvalidNodeType);
+        }
         if dom.root_element().id == child || dom.node_chain(id).contains(&child) {
             return Err(Status::InvalidArgument);
         }
@@ -320,5 +372,6 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
         Ok(())
     })
 }
+mod element;
 mod page;
 mod text;
