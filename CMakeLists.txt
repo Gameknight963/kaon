@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.22)
+project(Kaon VERSION 0.1.0 LANGUAGES C)
+
+find_program(CARGO cargo REQUIRED)
+set(cargo_target "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+set(profile "$<IF:$<CONFIG:Debug>,debug,release>")
+set(artifacts "${cargo_target}/${profile}")
+set(library "${artifacts}/${CMAKE_SHARED_LIBRARY_PREFIX}kaon${CMAKE_SHARED_LIBRARY_SUFFIX}")
+if(MSVC)
+    set(import_library "${artifacts}/kaon.dll.lib")
+elseif(WIN32)
+    set(import_library "${artifacts}/libkaon.dll.a")
+endif()
+
+# Cargo tracks Rust inputs. Always invoke it so changes to transitive inputs
+# and the lockfile are seen even when the C sources have not changed.
+add_custom_target(kaon ALL
+    COMMAND "${CARGO}" build --target-dir "${cargo_target}"
+            "$<$<NOT:$<CONFIG:Debug>>:--release>"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    BYPRODUCTS "${library}" ${import_library}
+    COMMAND_EXPAND_LISTS VERBATIM USES_TERMINAL)
+
+add_library(kaon_api INTERFACE)
+add_library(Kaon::Kaon ALIAS kaon_api)
+add_dependencies(kaon_api kaon)
+target_include_directories(kaon_api INTERFACE include)
+if(WIN32)
+    target_link_libraries(kaon_api INTERFACE "${import_library}")
+else()
+    target_link_libraries(kaon_api INTERFACE "${library}")
+endif()
+
+add_executable(counter examples/counter/main.c)
+target_compile_features(counter PRIVATE c_std_11)
+target_link_libraries(counter PRIVATE Kaon::Kaon)
+set_target_properties(counter PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}")
+
+include(CTest)
+if(BUILD_TESTING)
+    add_test(NAME kaon_dom COMMAND "${CARGO}" test --lib --target-dir "${cargo_target}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
