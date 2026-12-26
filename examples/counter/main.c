@@ -1,19 +1,21 @@
 #include <kaon.h>
 #include <stdio.h>
-#include <string.h>
 
-static void OnClick(KaonDocument *doc, const char *id, void *user) {
-    if (strcmp(id, "increment") != 0) return;
+typedef struct Counter {
+    KaonNode Value;
+    unsigned Count;
+} Counter;
 
-    unsigned *count = user;
+static void OnClick(KaonNode button, void *user) {
+    (void)button;
+    Counter *counter = user;
     char value[32];
-    snprintf(value, sizeof value, "%u", ++*count);
-    if (KaonDocument_SetText(doc, "value", value) != 0)
+    snprintf(value, sizeof value, "%u", ++counter->Count);
+    if (KaonNode_SetText(counter->Value, value) != KaonOk)
         fputs("Could not update the counter\n", stderr);
 }
 
 int main(void) {
-    unsigned count = 0;
     const char *html =
         "<!doctype html><style>"
         "body { margin: 0; height: 100vh; display: flex; flex-direction: column;"
@@ -24,5 +26,17 @@ int main(void) {
         " border-radius: 8px; background: #9affe0; color: #10251f; }"
         "button:hover { background: #ccffee; }"
         "</style><div id='value'>0</div><button id='increment'>Add one</button>";
-    return Kaon_Run("Kaon Counter", html, OnClick, &count);
+    KaonApplication app = KaonApplication_Create();
+    KaonWindow window = KaonWindow_Create(app, "Kaon Counter", html);
+    KaonDocument doc = KaonWindow_GetDocument(window);
+    KaonNode button = KaonDocument_GetElementById(doc, "increment");
+    Counter counter = {KaonDocument_GetElementById(doc, "value"), 0};
+
+    KaonResult result = KaonNode_SetOnClick(button, OnClick, &counter);
+    if (result == KaonOk && KaonNode_IsValid(counter.Value))
+        result = KaonApplication_Run(app);
+    else
+        result = KaonError;
+    KaonApplication_Destroy(app);
+    return result;
 }

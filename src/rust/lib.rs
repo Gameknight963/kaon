@@ -3,164 +3,305 @@ use blitz_dom::{BaseDocument, DocGuard, DocGuardMut, Document, EventDriver, Even
 use blitz_html::HtmlDocument;
 use blitz_shell::{BlitzApplication, BlitzShellProxy, WindowConfig, create_default_event_loop};
 use blitz_traits::events::{DomEvent, DomEventData, EventState, UiEvent};
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Context;
 use winit_core::window::WindowAttributes;
 
-type Click = extern "C" fn(*mut BaseDocument, *const c_char, *mut c_void);
-
-#[derive(Clone, Copy)]
-struct Handler {
-    click: Option<Click>,
-    user: *mut c_void,
+#[repr(C)]
+#[derive(Copy, Clone, Default, PartialEq, Eq, Hash)]
+struct Handle {
+    id: u64,
 }
 
-impl Handler {
-    fn dispatch_click(&self, doc: &mut BaseDocument, chain: &[NodeId]) {
-        let Some(click) = self.click else { return };
-        // Copy the id before calling C. The callback may remove the target.
-        let id = chain.iter().find_map(|&node| {
-            let id = doc.get_node(node)?.element_data()?.id.as_ref()?;
-            CString::new(id.to_string())
-                .ok()
-                .filter(|s| !s.as_bytes().is_empty())
-        });
-        if let Some(id) = id {
-            click(doc, id.as_ptr(), self.user);
+impl Handle {
+    // Never recycle an owner's identity, even across threads or application lifetimes.
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .unwrap(),
         }
     }
 }
 
-impl EventHandler for Handler {
-    fn handle_event(
-        &mut self,
-        chain: &[NodeId],
-        event: &mut DomEvent,
-        doc: &mut dyn Document,
-        _: &mut EventState,
-    ) {
-        if matches!(&event.data, DomEventData::Click(_)) {
-            self.dispatch_click(&mut doc.inner_mut(), chain);
-        }
-    }
+#[repr(C)]
+#[derive(Copy, Clone, Default)]
+struct Node {
+    document: Handle,
+    id: u64,
 }
 
-struct Page {
-    dom: BaseDocument,
-    handler: Handler,
+#[repr(C)]
+#[derive(Debug, PartialEq, Eq, Default)]
+enum Status {
+    Ok,
+    InvalidHandle,
+    InvalidArgument,
+    InvalidState,
+    #[default]
+    Error,
+}
+type Outcome<T> = Result<T, Status>;
+
+fn boundary<T: Default>(f: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_default()
 }
 
-impl Document for Page {
-    fn inner(&self) -> DocGuard<'_> {
-        DocGuard::Ref(&self.dom)
-    }
-
-    fn inner_mut(&mut self) -> DocGuardMut<'_> {
-        DocGuardMut::Ref(&mut self.dom)
-    }
-
-    fn handle_ui_event(&mut self, event: UiEvent) {
-        EventDriver::new(&mut self.dom, self.handler).handle_ui_event(event);
-    }
-
-    fn poll(&mut self, _: Option<Context<'_>>) -> bool {
-        if !self.dom.has_pending_events() {
-            return false;
-        }
-        EventDriver::new(&mut self.dom, self.handler).flush_pending_events();
-        true
-    }
+fn status(f: impl FnOnce() -> Outcome<()>) -> Status {
+    boundary(|| f().err().unwrap_or(Status::Ok))
 }
 
-// The C caller supplies valid, NUL-terminated buffers for the duration of the call.
-unsafe fn utf8<'a>(ptr: *const c_char) -> Option<&'a str> {
+// Caller guarantees a readable NUL-terminated buffer for the duration of the call.
+unsafe fn utf8<'a>(ptr: *const c_char) -> Outcome<&'a str> {
     if ptr.is_null() {
-        return None;
+        return Err(Status::InvalidArgument);
     }
-    unsafe { CStr::from_ptr(ptr) }.to_str().ok()
+    unsafe { CStr::from_ptr(ptr) }
+        .to_str()
+        .map_err(|_| Status::InvalidArgument)
 }
 
-#[unsafe(export_name = "KaonDocument_SetText")]
-unsafe extern "C" fn kaon_set_text(
-    doc: *mut BaseDocument,
-    id: *const c_char,
-    text: *const c_char,
-) -> c_int {
-    // Keep panics inside Rust. The C boundary only receives a status code.
-    catch_unwind(AssertUnwindSafe(|| {
-        // The only source of a document handle is a synchronous callback.
-        let (doc, id, text) = unsafe { (doc.as_mut()?, utf8(id)?, utf8(text)?) };
-        let element = doc.get_element_by_id(id)?;
-        let mut edit = doc.mutate();
-        edit.remove_and_drop_all_children(element);
-        if !text.is_empty() {
-            let child = edit.create_text_node(text);
-            edit.append_children(element, &[child]);
+type Click = extern "C" fn(Node, *mut c_void);
+type Listeners = HashMap<NodeId, (Click, *mut c_void)>;
+
+struct Window {
+    title: String,
+    document: Handle,
+    dom: Rc<RefCell<BaseDocument>>,
+    clicks: Listeners,
+}
+
+#[derive(Default)]
+struct Application {
+    id: Handle,
+    windows: HashMap<Handle, Window>,
+    running: bool,
+    ran: bool,
+}
+
+thread_local! {
+    static APP: RefCell<Application> = RefCell::default();
+}
+
+impl Application {
+    fn check(&self, id: Handle) -> Outcome<()> {
+        if id.id == 0 || self.id != id {
+            return Err(Status::InvalidHandle);
         }
-        Some(())
-    }))
-    .ok()
-    .flatten()
-    .map_or(1, |_| 0)
+        if self.running {
+            return Err(Status::InvalidState);
+        }
+        Ok(())
+    }
+
+    fn document(&mut self, id: Handle) -> Outcome<&mut Window> {
+        self.windows
+            .values_mut()
+            .find(|w| w.document == id)
+            .ok_or(Status::InvalidHandle)
+    }
 }
 
-#[unsafe(export_name = "Kaon_Run")]
-unsafe extern "C" fn kaon_run(
+#[unsafe(export_name = "KaonApplication_Create")]
+extern "C" fn create() -> Handle {
+    boundary(|| {
+        APP.with_borrow_mut(|app| {
+            if app.id.id != 0 || app.ran {
+                return Handle::default();
+            }
+            app.id = Handle::new();
+            app.id
+        })
+    })
+}
+
+#[unsafe(export_name = "KaonApplication_Destroy")]
+extern "C" fn destroy_app(id: Handle) -> Status {
+    status(|| {
+        APP.with_borrow_mut(|app| {
+            app.check(id)?;
+            app.windows.clear();
+            app.id = Handle::default();
+            Ok(())
+        })
+    })
+}
+
+#[unsafe(export_name = "KaonWindow_Create")]
+unsafe extern "C" fn create_window(
+    app_id: Handle,
     title: *const c_char,
     html: *const c_char,
-    click: Option<Click>,
-    user: *mut c_void,
-) -> c_int {
-    catch_unwind(|| {
-        let (title, html) = unsafe { (utf8(title)?, utf8(html)?) };
-        let event_loop = create_default_event_loop();
-        let (proxy, receiver) = BlitzShellProxy::new(event_loop.create_proxy());
-        let mut app = BlitzApplication::new(proxy, receiver);
-        let page = Page {
-            dom: HtmlDocument::from_html(html, Default::default()).into_inner(),
-            handler: Handler { click, user },
-        };
-        app.add_window(WindowConfig::with_attributes(
-            Box::new(page),
-            VelloWindowRenderer::new(),
-            WindowAttributes::default().with_title(title.to_owned()),
-        ));
-        event_loop.run_app(Box::new(app)).ok()
+) -> Handle {
+    boundary(|| {
+        APP.with_borrow_mut(|app| {
+            if app.check(app_id).is_err() || app.ran {
+                return Handle::default();
+            }
+            let (Ok(title), Ok(html)) = (unsafe { utf8(title) }, unsafe { utf8(html) }) else {
+                return Handle::default();
+            };
+            let dom = HtmlDocument::from_html(html, Default::default()).into_inner();
+            let id = Handle::new();
+            app.windows.insert(
+                id,
+                Window {
+                    title: title.to_owned(),
+                    document: Handle::new(),
+                    dom: Rc::new(RefCell::new(dom)),
+                    clicks: HashMap::new(),
+                },
+            );
+            id
+        })
     })
-    .ok()
-    .flatten()
-    .map_or(1, |_| 0)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[unsafe(export_name = "KaonWindow_Destroy")]
+extern "C" fn destroy_window(id: Handle) -> Status {
+    status(|| {
+        APP.with_borrow_mut(|app| {
+            if app.running {
+                return Err(Status::InvalidState);
+            }
+            app.windows.remove(&id).ok_or(Status::InvalidHandle)?;
+            Ok(())
+        })
+    })
+}
 
-    #[test]
-    fn nested_click_updates_live_dom() {
-        extern "C" fn update(doc: *mut BaseDocument, id: *const c_char, result: *mut c_void) {
-            unsafe { *result.cast::<c_int>() = kaon_set_text(doc, id, c"1 < 2".as_ptr()) };
-        }
-        let mut dom = HtmlDocument::from_html(
-            "<button id='counter'><span>0</span></button>",
-            Default::default(),
-        )
-        .into_inner();
-        let target = dom.query_selector("span").unwrap().unwrap();
-        let chain = dom.node_chain(target);
-        let mut result: c_int = -1;
-        let handler = Handler {
-            click: Some(update),
-            user: (&raw mut result).cast(),
-        };
-        handler.dispatch_click(&mut dom, &chain);
-        assert_eq!(result, 0);
-        let button = dom.get_element_by_id("counter").unwrap();
-        assert_eq!(dom.get_node(button).unwrap().text_content(), "1 < 2");
-        assert_ne!(
-            unsafe { kaon_set_text(&mut dom, c"missing".as_ptr(), c"".as_ptr()) },
-            0
-        );
+#[unsafe(export_name = "KaonWindow_GetDocument")]
+extern "C" fn get_document(id: Handle) -> Handle {
+    boundary(|| APP.with_borrow(|app| app.windows.get(&id).map(|w| w.document).unwrap_or_default()))
+}
+
+#[unsafe(export_name = "KaonDocument_GetElementById")]
+unsafe extern "C" fn find(document: Handle, name: *const c_char) -> Node {
+    boundary(|| {
+        APP.with_borrow_mut(|app| {
+            let Ok(window) = app.document(document) else {
+                return Node::default();
+            };
+            let Ok(name) = (unsafe { utf8(name) }) else {
+                return Node::default();
+            };
+            window
+                .dom
+                .borrow()
+                .get_element_by_id(name)
+                .map(|id| Node {
+                    document,
+                    id: id.as_u64(),
+                })
+                .unwrap_or_default()
+        })
+    })
+}
+
+impl Node {
+    fn resolve(self, dom: &BaseDocument) -> Outcome<NodeId> {
+        let id = NodeId::from_u64(self.id);
+        dom.get_node(id)
+            .filter(|n| n.is_element())
+            .ok_or(Status::InvalidHandle)?;
+        Ok(id)
+    }
+
+    fn edit(
+        self,
+        f: impl FnOnce(&mut BaseDocument, NodeId, &mut Listeners) -> Outcome<()>,
+    ) -> Status {
+        status(|| {
+            APP.with_borrow_mut(|app| {
+                let window = app.document(self.document)?;
+                let mut dom = window
+                    .dom
+                    .try_borrow_mut()
+                    .map_err(|_| Status::InvalidState)?;
+                let id = self.resolve(&dom)?;
+                f(&mut dom, id, &mut window.clicks)
+            })
+        })
     }
 }
+
+#[unsafe(export_name = "KaonNode_IsValid")]
+extern "C" fn valid(node: Node) -> c_int {
+    (node.edit(|_, _, _| Ok(())) == Status::Ok) as c_int
+}
+
+#[unsafe(export_name = "KaonNode_SetOnClick")]
+extern "C" fn set_click(node: Node, click: Option<Click>, user: *mut c_void) -> Status {
+    node.edit(|_, id, clicks| {
+        if let Some(click) = click {
+            clicks.insert(id, (click, user));
+        } else {
+            clicks.remove(&id);
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(export_name = "KaonNode_SetText")]
+unsafe extern "C" fn set_text(node: Node, text: *const c_char) -> Status {
+    node.edit(|dom, id, clicks| {
+        let text = unsafe { utf8(text)? };
+        let mut edit = dom.mutate();
+        for child in edit.child_ids(id) {
+            edit.remove_and_drop_node_with(child, &mut |n| {
+                clicks.remove(&n);
+            });
+        }
+        if !text.is_empty() {
+            let child = edit.create_text_node(text);
+            edit.append_children(id, &[child]);
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(export_name = "KaonNode_Remove")]
+extern "C" fn detach(node: Node) -> Status {
+    node.edit(|dom, id, _| {
+        if dom.root_element().id == id {
+            return Err(Status::InvalidArgument);
+        }
+        dom.mutate().remove_node(id);
+        Ok(())
+    })
+}
+
+#[unsafe(export_name = "KaonNode_Destroy")]
+extern "C" fn destroy_node(node: Node) -> Status {
+    node.edit(|dom, id, clicks| {
+        if dom.root_element().id == id {
+            return Err(Status::InvalidArgument);
+        }
+        dom.mutate().remove_and_drop_node_with(id, &mut |n| {
+            clicks.remove(&n);
+        });
+        Ok(())
+    })
+}
+
+#[unsafe(export_name = "KaonNode_AppendChild")]
+extern "C" fn append(parent: Node, child: Node) -> Status {
+    parent.edit(|dom, id, _| {
+        if parent.document != child.document {
+            return Err(Status::InvalidArgument);
+        }
+        let child = child.resolve(dom)?;
+        if dom.root_element().id == child || dom.node_chain(id).contains(&child) {
+            return Err(Status::InvalidArgument);
+        }
+        dom.mutate().append_children(id, &[child]);
+        Ok(())
+    })
+}
+mod page;

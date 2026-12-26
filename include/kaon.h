@@ -1,25 +1,55 @@
 #ifndef KAON_H
 #define KAON_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct KaonDocument KaonDocument;
+/* Call on the main thread. Handles are opaque, copyable values. Zero means
+ * creation or lookup failed. All input strings are NUL-terminated UTF-8. */
+typedef struct KaonApplication { uint64_t Id; } KaonApplication;
+typedef struct KaonWindow { uint64_t Id; } KaonWindow;
+typedef struct KaonDocument { uint64_t Id; } KaonDocument;
+typedef struct KaonNode { KaonDocument Document; uint64_t Id; } KaonNode;
 
-/* Strings are NUL-terminated UTF-8. A click reports the nearest element with
- * a nonempty id, starting at the target. Both doc and id are borrowed only
- * for this call. Do not throw exceptions across the callback boundary. */
-typedef void (*KaonClickFn)(KaonDocument *doc, const char *id, void *user);
+typedef enum KaonResult {
+    KaonOk = 0,
+    KaonInvalidHandle,
+    KaonInvalidArgument,
+    KaonInvalidState,
+    KaonError
+} KaonResult;
 
-/* Call once on the main thread. Blocks until the window closes.
- * onClick can be NULL. Keep user alive until Kaon_Run returns.
- * Returns zero on success and nonzero on failure. */
-int Kaon_Run(const char *title, const char *html, KaonClickFn onClick, void *user);
+/* One application per UI thread. Run once per process. Run opens all its
+ * windows and blocks until the last closes. Destroy the application after
+ * Run or before starting it to release all remaining windows and documents. */
+KaonApplication KaonApplication_Create(void);
+KaonResult KaonApplication_Run(KaonApplication app);
+KaonResult KaonApplication_Destroy(KaonApplication app);
 
-/* Replace the element's children with plain text. Call from the callback
- * on the UI thread. Returns zero on success and nonzero on failure. */
-int KaonDocument_SetText(KaonDocument *doc, const char *id, const char *text);
+/* Create and destroy windows before Run. Closing a running window releases
+ * its document and every node, including detached subtrees. */
+KaonWindow KaonWindow_Create(KaonApplication app, const char *title, const char *html);
+KaonDocument KaonWindow_GetDocument(KaonWindow window);
+KaonResult KaonWindow_Destroy(KaonWindow window);
+
+KaonNode KaonDocument_GetElementById(KaonDocument document, const char *id);
+int KaonNode_IsValid(KaonNode node);
+/* SetText destroys the previous children and inserts plain text. */
+KaonResult KaonNode_SetText(KaonNode node, const char *text);
+/* Remove detaches without destroying. AppendChild moves an existing subtree
+ * within the same document. Destroy invalidates every handle in the subtree. */
+KaonResult KaonNode_Remove(KaonNode node);
+KaonResult KaonNode_AppendChild(KaonNode parent, KaonNode child);
+KaonResult KaonNode_Destroy(KaonNode node);
+
+/* The closest registered ancestor (including the target) receives the click.
+ * Pass NULL to clear. Keep user alive until cleared, replaced or destroyed.
+ * Do not throw exceptions across the callback boundary. */
+typedef void (*KaonClickFn)(KaonNode node, void *user);
+KaonResult KaonNode_SetOnClick(KaonNode node, KaonClickFn onClick, void *user);
 
 #ifdef __cplusplus
 }

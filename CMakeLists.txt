@@ -38,6 +38,12 @@ set_target_properties(counter PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}"
 
 include(CTest)
 if(BUILD_TESTING)
+    enable_language(CXX)
+    add_executable(ownership tests/ownership.cpp)
+    target_compile_features(ownership PRIVATE cxx_std_11)
+    target_link_libraries(ownership PRIVATE Kaon::Kaon)
+    set_target_properties(ownership PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}")
+    add_test(NAME kaon_ownership COMMAND ownership)
     add_test(NAME kaon_dom COMMAND "${CARGO}" test --lib --target-dir "${cargo_target}"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
