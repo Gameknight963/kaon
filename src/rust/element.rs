@@ -5,9 +5,7 @@ use std::borrow::Cow;
 impl Handle {
     fn element(self, lookup: impl FnOnce(&mut BaseDocument) -> Option<NodeId>) -> Element {
         self.with_dom(lookup)
-            .map(|id| Element {
-                node: self.node(id),
-            })
+            .map(|id| self.node(id))
             .unwrap_or_default()
     }
 }
@@ -38,8 +36,8 @@ unsafe extern "C" fn query(doc: Handle, selector: *const c_char) -> Element {
 
 #[unsafe(export_name = "KaonElement_QuerySelector")]
 unsafe extern "C" fn query_in(element: Element, selector: *const c_char) -> Element {
-    element.node.document.element(|dom| {
-        let id = element.node.resolve(dom).ok()?;
+    element.document.element(|dom| {
+        let id = element.resolve(dom).ok()?;
         dom.get_node(id)?.element_data()?;
         dom.query_selector_in(id, unsafe { utf8(selector).ok()? })
             .ok()
@@ -77,12 +75,12 @@ fn tag_name(node: &blitz_dom::Node) -> Option<Cow<'_, str>> {
 
 #[unsafe(export_name = "KaonElement_GetTagName")]
 unsafe extern "C" fn get_tag(element: Element, buffer: *mut c_char, capacity: usize) -> usize {
-    unsafe { text::copy_string(element.node, buffer, capacity, tag_name) }
+    unsafe { text::copy_string(element, buffer, capacity, tag_name) }
 }
 
 #[unsafe(export_name = "KaonElement_GetTagNameAlloc")]
 extern "C" fn alloc_tag(element: Element) -> *mut c_char {
-    text::alloc_string(element.node, tag_name)
+    text::alloc_string(element, tag_name)
 }
 
 fn attribute_name(node: &blitz_dom::Node, name: &str) -> Option<LocalName> {
@@ -109,7 +107,6 @@ fn attribute<'a>(node: &'a blitz_dom::Node, name: &str) -> Option<Cow<'a, str>> 
 #[unsafe(export_name = "KaonElement_HasAttribute")]
 unsafe extern "C" fn has_attr(element: Element, name: *const c_char) -> c_int {
     element
-        .node
         .read(|_, n| attribute(n, unsafe { utf8(name).ok()? }).map(|_| ()))
         .is_some() as c_int
 }
@@ -122,7 +119,7 @@ unsafe extern "C" fn get_attr(
     capacity: usize,
 ) -> usize {
     unsafe {
-        text::copy_string(element.node, buffer, capacity, |n| {
+        text::copy_string(element, buffer, capacity, |n| {
             attribute(n, utf8(name).ok()?)
         })
     }
@@ -130,12 +127,12 @@ unsafe extern "C" fn get_attr(
 
 #[unsafe(export_name = "KaonElement_GetAttributeAlloc")]
 unsafe extern "C" fn alloc_attr(element: Element, name: *const c_char) -> *mut c_char {
-    text::alloc_string(element.node, |n| attribute(n, unsafe { utf8(name).ok()? }))
+    text::alloc_string(element, |n| attribute(n, unsafe { utf8(name).ok()? }))
 }
 
-impl Element {
+impl Node {
     fn edit_attribute(self, name: Outcome<&str>, value: Option<Outcome<&str>>) -> Status {
-        self.node.edit(|dom, id, _| {
+        self.edit(|dom, id, _| {
             let node = dom.get_node(id).ok_or(Status::InvalidHandle)?;
             if !node.is_element() {
                 return Err(Status::InvalidNodeType);

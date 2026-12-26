@@ -15,8 +15,8 @@ typedef struct KaonApplication { uint64_t Id; } KaonApplication;
 typedef struct KaonWindow { uint64_t Id; } KaonWindow;
 typedef struct KaonDocument { uint64_t Id; } KaonDocument;
 typedef struct KaonNode { KaonDocument Document; uint64_t Id; } KaonNode;
-/* Element.Node is the same handle, with no allocation or ownership transfer. */
-typedef struct KaonElement { KaonNode Node; } KaonElement;
+/* Element APIs validate the node type at runtime. */
+typedef KaonNode KaonElement;
 
 typedef enum KaonNodeType {
     KaonNodeType_Invalid = 0,

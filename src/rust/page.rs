@@ -104,7 +104,7 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
         let dom = APP.with_borrow(|a| a.windows[&window].dom.clone());
         let shell = Arc::new(Shell::default());
         dom.borrow_mut().set_shell_provider(shell.clone());
-        let node = unsafe { find(get_document(window), c"b".as_ptr()) }.node;
+        let node = unsafe { find(get_document(window), c"b".as_ptr()) };
         (Page { window, dom }, shell, node)
     });
     APP.with_borrow_mut(|a| a.phase = Phase::Running);
@@ -146,8 +146,8 @@ fn click_can_replace_its_target_and_close_invalidates_handles() {
         )
     };
     let doc = get_document(window);
-    let button = unsafe { find(doc, c"b".as_ptr()) }.node;
-    let span = unsafe { find(doc, c"s".as_ptr()) }.node;
+    let button = unsafe { find(doc, c"b".as_ptr()) };
+    let span = unsafe { find(doc, c"s".as_ptr()) };
     let page = Page {
         window,
         dom: APP.with_borrow(|a| a.windows[&window].dom.clone()),

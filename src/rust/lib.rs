@@ -216,11 +216,7 @@ extern "C" fn get_document(id: Handle) -> Handle {
     boundary(|| APP.with_borrow(|app| app.windows.get(&id).map(|w| w.document).unwrap_or_default()))
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct Element {
-    node: Node,
-}
+type Element = Node;
 
 #[repr(C)]
 #[derive(Default, PartialEq)]
@@ -304,7 +300,7 @@ extern "C" fn node_type(node: Node) -> NodeType {
 #[unsafe(export_name = "KaonNode_AsElement")]
 extern "C" fn as_element(node: Node) -> Element {
     if node_type(node) == NodeType::Element {
-        Element { node }
+        node
     } else {
         Element::default()
     }

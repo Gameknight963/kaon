@@ -37,11 +37,11 @@ int main(void) {
 
     KaonResult result = KaonError;
     if (KaonElement_SetAttribute(value, "id", "value") == KaonOk &&
-        KaonNode_AppendChild(value.Node, counter.Value) == KaonOk &&
-        KaonNode_AppendChild(button.Node, label) == KaonOk &&
-        KaonNode_AppendChild(body.Node, value.Node) == KaonOk &&
-        KaonNode_AppendChild(body.Node, button.Node) == KaonOk &&
-        KaonNode_SetOnClick(button.Node, OnClick, &counter) == KaonOk)
+        KaonNode_AppendChild(value, counter.Value) == KaonOk &&
+        KaonNode_AppendChild(button, label) == KaonOk &&
+        KaonNode_AppendChild(body, value) == KaonOk &&
+        KaonNode_AppendChild(body, button) == KaonOk &&
+        KaonNode_SetOnClick(button, OnClick, &counter) == KaonOk)
         result = KaonApplication_Run(app);
     KaonApplication_Destroy(app);
     return result;
