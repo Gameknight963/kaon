@@ -30,7 +30,8 @@ typedef enum KaonResult {
     KaonInvalidArgument,
     KaonInvalidState,
     KaonError,
-    KaonInvalidNodeType
+    KaonInvalidNodeType,
+    KaonDefaultPrevented
 } KaonResult;
 
 /* One application per UI thread. Run once per process. Run opens all its
@@ -103,11 +104,128 @@ KaonResult KaonNode_Remove(KaonNode node);
 KaonResult KaonNode_AppendChild(KaonNode parent, KaonNode child);
 KaonResult KaonNode_Destroy(KaonNode node);
 
-/* The closest registered ancestor (including the target) receives the click.
- * Pass NULL to clear. Keep user alive until cleared, replaced or destroyed.
- * Do not throw exceptions across the callback boundary. */
-typedef void (*KaonClickFn)(KaonNode node, void *user);
-KaonResult KaonNode_SetOnClick(KaonNode node, KaonClickFn onClick, void *user);
+/* Optional names for built-in events. Custom names are case-sensitive UTF-8. */
+#define KAON_EVENT_POINTERMOVE "pointermove"
+#define KAON_EVENT_POINTERDOWN "pointerdown"
+#define KAON_EVENT_POINTERUP "pointerup"
+#define KAON_EVENT_POINTERCANCEL "pointercancel"
+#define KAON_EVENT_GOTPOINTERCAPTURE "gotpointercapture"
+#define KAON_EVENT_LOSTPOINTERCAPTURE "lostpointercapture"
+#define KAON_EVENT_POINTERENTER "pointerenter"
+#define KAON_EVENT_POINTERLEAVE "pointerleave"
+#define KAON_EVENT_POINTEROVER "pointerover"
+#define KAON_EVENT_POINTEROUT "pointerout"
+#define KAON_EVENT_MOUSEMOVE "mousemove"
+#define KAON_EVENT_MOUSEDOWN "mousedown"
+#define KAON_EVENT_MOUSEUP "mouseup"
+#define KAON_EVENT_MOUSEENTER "mouseenter"
+#define KAON_EVENT_MOUSELEAVE "mouseleave"
+#define KAON_EVENT_MOUSEOVER "mouseover"
+#define KAON_EVENT_MOUSEOUT "mouseout"
+#define KAON_EVENT_TOUCHSTART "touchstart"
+#define KAON_EVENT_TOUCHMOVE "touchmove"
+#define KAON_EVENT_TOUCHEND "touchend"
+#define KAON_EVENT_TOUCHCANCEL "touchcancel"
+#define KAON_EVENT_SCROLL "scroll"
+#define KAON_EVENT_SCROLLEND "scrollend"
+#define KAON_EVENT_WHEEL "wheel"
+#define KAON_EVENT_RESIZE "resize"
+#define KAON_EVENT_WINDOWRESIZE "windowresize"
+#define KAON_EVENT_CLICK "click"
+#define KAON_EVENT_AUXCLICK "auxclick"
+#define KAON_EVENT_CONTEXTMENU "contextmenu"
+#define KAON_EVENT_DBLCLICK "dblclick"
+#define KAON_EVENT_KEYPRESS "keypress"
+#define KAON_EVENT_KEYDOWN "keydown"
+#define KAON_EVENT_KEYUP "keyup"
+#define KAON_EVENT_BEFOREINPUT "beforeinput"
+#define KAON_EVENT_COPY "copy"
+#define KAON_EVENT_CUT "cut"
+#define KAON_EVENT_PASTE "paste"
+#define KAON_EVENT_INPUT "input"
+#define KAON_EVENT_CHANGE "change"
+#define KAON_EVENT_SELECT "select"
+#define KAON_EVENT_SELECTSTART "selectstart"
+#define KAON_EVENT_WINDOWFOCUS "windowfocus"
+#define KAON_EVENT_WINDOWBLUR "windowblur"
+#define KAON_EVENT_SELECTIONCHANGE "selectionchange"
+#define KAON_EVENT_COMPOSITION "composition"
+#define KAON_EVENT_COMPOSITIONSTART "compositionstart"
+#define KAON_EVENT_COMPOSITIONUPDATE "compositionupdate"
+#define KAON_EVENT_COMPOSITIONEND "compositionend"
+#define KAON_EVENT_FOCUS "focus"
+#define KAON_EVENT_BLUR "blur"
+#define KAON_EVENT_FOCUSIN "focusin"
+#define KAON_EVENT_FOCUSOUT "focusout"
+#define KAON_EVENT_DRAGENTER "dragenter"
+#define KAON_EVENT_DRAGOVER "dragover"
+#define KAON_EVENT_DRAGLEAVE "dragleave"
+#define KAON_EVENT_DROP "drop"
+#define KAON_EVENT_ANIMATIONSTART "animationstart"
+#define KAON_EVENT_ANIMATIONITERATION "animationiteration"
+#define KAON_EVENT_ANIMATIONEND "animationend"
+#define KAON_EVENT_ANIMATIONCANCEL "animationcancel"
+#define KAON_EVENT_TRANSITIONRUN "transitionrun"
+#define KAON_EVENT_TRANSITIONSTART "transitionstart"
+#define KAON_EVENT_TRANSITIONEND "transitionend"
+#define KAON_EVENT_TRANSITIONCANCEL "transitioncancel"
+#define KAON_EVENT_SUBMIT "submit"
+#define KAON_EVENT_RESET "reset"
+#define KAON_EVENT_LOAD "load"
+#define KAON_EVENT_ERROR "error"
+#define KAON_EVENT_APPLEKEYBINDING "applekeybinding"
+
+typedef struct KaonListener { uint64_t Id; } KaonListener;
+typedef struct KaonEvent KaonEvent;
+typedef enum KaonEventPhase {
+    KaonEventPhase_Capture = 1,
+    KaonEventPhase_Target,
+    KaonEventPhase_Bubble
+} KaonEventPhase;
+
+typedef struct KaonEventInit {
+    int Bubbles;
+    int Cancelable;
+    void *Data;
+} KaonEventInit;
+
+/* Events and strings from event getters are borrowed during the callback.
+ * Keep user alive until removal or node destruction. Never throw across the ABI.
+ * Each registration returns a distinct handle, or zero on failure. Listeners
+ * added during dispatch start on the next event. Removal takes effect immediately. */
+typedef void (*KaonEventFn)(KaonEvent *event, void *user);
+KaonListener KaonNode_AddEventListener(KaonNode node, const char *type, KaonEventFn callback, void *user);
+KaonListener KaonNode_AddCaptureEventListener(KaonNode node, const char *type, KaonEventFn callback, void *user);
+KaonResult KaonNode_RemoveEventListener(KaonNode node, KaonListener listener);
+
+/* Synchronous listener dispatch without native default actions. NULL init
+ * means zero flags and no data. Data is borrowed until dispatch returns.
+ * Returns KaonDefaultPrevented if canceled, KaonOk otherwise, or an error. */
+KaonResult KaonNode_DispatchEvent(KaonNode node, const char *type, const KaonEventInit *init);
+
+const char *KaonEvent_GetType(const KaonEvent *event);
+KaonNode KaonEvent_GetTarget(const KaonEvent *event);
+KaonNode KaonEvent_GetCurrentTarget(const KaonEvent *event);
+KaonEventPhase KaonEvent_GetPhase(const KaonEvent *event);
+void *KaonEvent_GetData(const KaonEvent *event);
+int KaonEvent_Bubbles(const KaonEvent *event);
+int KaonEvent_IsCancelable(const KaonEvent *event);
+int KaonEvent_DefaultPrevented(const KaonEvent *event);
+void KaonEvent_PreventDefault(KaonEvent *event);
+void KaonEvent_StopPropagation(KaonEvent *event);
+void KaonEvent_StopImmediatePropagation(KaonEvent *event);
+
+/* Native event details. Unavailable strings return NULL, coordinates return
+ * zero and button returns -1. Input events provide the current value,
+ * beforeinput and composition events provide the edit data. */
+float KaonMouseEvent_GetClientX(const KaonEvent *event);
+float KaonMouseEvent_GetClientY(const KaonEvent *event);
+int KaonMouseEvent_GetButton(const KaonEvent *event);
+const char *KaonKeyboardEvent_GetKey(const KaonEvent *event);
+const char *KaonKeyboardEvent_GetCode(const KaonEvent *event);
+int KaonKeyboardEvent_IsRepeat(const KaonEvent *event);
+const char *KaonInputEvent_GetData(const KaonEvent *event);
+const char *KaonInputEvent_GetValue(const KaonEvent *event);
 
 #ifdef __cplusplus
 }

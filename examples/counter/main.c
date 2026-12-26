@@ -6,8 +6,8 @@ typedef struct Counter {
     unsigned Count;
 } Counter;
 
-static void OnClick(KaonNode button, void *user) {
-    (void)button;
+static void OnClick(KaonEvent *event, void *user) {
+    (void)event;
     Counter *counter = user;
     char value[32];
     snprintf(value, sizeof value, "%u", ++counter->Count);
@@ -41,7 +41,7 @@ int main(void) {
         KaonNode_AppendChild(button, label) == KaonOk &&
         KaonNode_AppendChild(body, value) == KaonOk &&
         KaonNode_AppendChild(body, button) == KaonOk &&
-        KaonNode_SetOnClick(button, OnClick, &counter) == KaonOk)
+        KaonNode_AddEventListener(button, KAON_EVENT_CLICK, OnClick, &counter).Id)
         result = KaonApplication_Run(app);
     KaonApplication_Destroy(app);
     return result;

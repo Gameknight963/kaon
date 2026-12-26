@@ -47,6 +47,7 @@ enum Status {
     #[default]
     Error,
     InvalidNodeType,
+    DefaultPrevented,
 }
 type Outcome<T> = Result<T, Status>;
 
@@ -68,14 +69,13 @@ unsafe fn utf8<'a>(ptr: *const c_char) -> Outcome<&'a str> {
         .map_err(|_| Status::InvalidArgument)
 }
 
-type Click = extern "C" fn(Node, *mut c_void);
-type Listeners = HashMap<NodeId, (Click, *mut c_void)>;
+use events::Listeners;
 
 struct Window {
     title: String,
     document: Handle,
     dom: Rc<RefCell<BaseDocument>>,
-    clicks: Listeners,
+    listeners: Listeners,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -190,7 +190,7 @@ unsafe extern "C" fn create_window(
                     title: title.to_owned(),
                     document: Handle::new(),
                     dom: Rc::new(RefCell::new(dom)),
-                    clicks: HashMap::new(),
+                    listeners: Listeners::default(),
                 },
             );
             id
@@ -228,12 +228,12 @@ enum NodeType {
 }
 
 impl Handle {
-    fn with_dom<T>(self, f: impl FnOnce(&mut BaseDocument) -> Option<T>) -> Option<T> {
+    fn with_dom<T>(self, f: impl FnOnce(&mut BaseDocument, &Listeners) -> Option<T>) -> Option<T> {
         boundary(|| {
             APP.with_borrow_mut(|app| {
                 let window = app.document(self).ok()?;
                 let mut dom = window.dom.try_borrow_mut().ok()?;
-                f(&mut dom)
+                f(&mut dom, &window.listeners)
             })
         })
     }
@@ -247,17 +247,17 @@ impl Handle {
 }
 
 impl Node {
-    fn resolve(self, dom: &BaseDocument) -> Outcome<NodeId> {
+    fn resolve(self, dom: &BaseDocument, listeners: &Listeners) -> Outcome<NodeId> {
         let id = NodeId::from_u64(self.id);
         dom.get_node(id)
-            .filter(|n| n.is_element() || n.is_text_node())
+            .filter(|n| listeners.live(id) && (n.is_element() || n.is_text_node()))
             .ok_or(Status::InvalidHandle)?;
         Ok(id)
     }
 
     fn read<T>(self, f: impl FnOnce(&BaseDocument, &blitz_dom::Node) -> Option<T>) -> Option<T> {
-        self.document.with_dom(|dom| {
-            let id = self.resolve(dom).ok()?;
+        self.document.with_dom(|dom, listeners| {
+            let id = self.resolve(dom, listeners).ok()?;
             f(dom, dom.get_node(id)?)
         })
     }
@@ -273,8 +273,8 @@ impl Node {
                     .dom
                     .try_borrow_mut()
                     .map_err(|_| Status::InvalidState)?;
-                let id = self.resolve(&dom)?;
-                f(&mut dom, id, &mut window.clicks)
+                let id = self.resolve(&dom, &window.listeners)?;
+                f(&mut dom, id, &mut window.listeners)
             })
         })
     }
@@ -315,18 +315,6 @@ extern "C" fn parent(node: Node) -> Node {
     .unwrap_or_default()
 }
 
-#[unsafe(export_name = "KaonNode_SetOnClick")]
-extern "C" fn set_click(node: Node, click: Option<Click>, user: *mut c_void) -> Status {
-    node.edit(|_, id, clicks| {
-        if let Some(click) = click {
-            clicks.insert(id, (click, user));
-        } else {
-            clicks.remove(&id);
-        }
-        Ok(())
-    })
-}
-
 #[unsafe(export_name = "KaonNode_Remove")]
 extern "C" fn detach(node: Node) -> Status {
     node.edit(|dom, id, _| {
@@ -340,24 +328,22 @@ extern "C" fn detach(node: Node) -> Status {
 
 #[unsafe(export_name = "KaonNode_Destroy")]
 extern "C" fn destroy_node(node: Node) -> Status {
-    node.edit(|dom, id, clicks| {
+    node.edit(|dom, id, listeners| {
         if dom.root_element().id == id {
             return Err(Status::InvalidArgument);
         }
-        dom.mutate().remove_and_drop_node_with(id, &mut |n| {
-            clicks.remove(&n);
-        });
+        listeners.destroy(dom, id);
         Ok(())
     })
 }
 
 #[unsafe(export_name = "KaonNode_AppendChild")]
 extern "C" fn append(parent: Node, child: Node) -> Status {
-    parent.edit(|dom, id, _| {
+    parent.edit(|dom, id, listeners| {
         if parent.document != child.document {
             return Err(Status::InvalidArgument);
         }
-        let child = child.resolve(dom)?;
+        let child = child.resolve(dom, listeners)?;
         if !dom.get_node(id).unwrap().is_element() {
             return Err(Status::InvalidNodeType);
         }
@@ -369,5 +355,6 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
     })
 }
 mod element;
+mod events;
 mod page;
 mod text;

@@ -2,22 +2,6 @@ use super::*;
 #[cfg(test)]
 use crate::element::find;
 
-struct Clicks<'a>(&'a mut Vec<Vec<NodeId>>);
-
-impl EventHandler for Clicks<'_> {
-    fn handle_event(
-        &mut self,
-        chain: &[NodeId],
-        event: &mut DomEvent,
-        _: &mut dyn Document,
-        _: &mut EventState,
-    ) {
-        if matches!(&event.data, DomEventData::Click(_)) {
-            self.0.push(chain.to_vec());
-        }
-    }
-}
-
 struct Page {
     window: Handle,
     dom: Rc<RefCell<BaseDocument>>,
@@ -32,29 +16,18 @@ impl Drop for Page {
 }
 
 impl Page {
-    // Dispatch after Blitz's default actions. Neither the registry nor the DOM
-    // may be borrowed when C calls back into the node API.
-    fn dispatch(&self, chain: &[NodeId]) {
-        let listener = APP.with_borrow(|app| {
-            if app.phase == Phase::Quitting {
-                return None;
-            }
-            let window = app.windows.get(&self.window)?;
-            chain.iter().find_map(|id| {
-                let &(callback, user) = window.clicks.get(id)?;
-                Some((
-                    callback,
-                    user,
-                    Node {
-                        document: window.document,
-                        id: id.as_u64(),
-                    },
-                ))
-            })
-        });
-        if let Some((callback, user, node)) = listener {
-            callback(node, user);
+    fn drive(&mut self, event: Option<UiEvent>) {
+        let mut driver = EventDriver::new(&mut self.dom, events::Native(self.window));
+        if let Some(event) = event {
+            driver.handle_ui_event(event);
+        } else {
+            driver.flush_pending_events();
         }
+        APP.with_borrow_mut(|app| {
+            if let Some(window) = app.windows.get_mut(&self.window) {
+                window.listeners.finish(&mut self.dom.borrow_mut());
+            }
+        });
     }
 }
 
@@ -76,7 +49,8 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
         calls: usize,
         results: Vec<Status>,
     }
-    extern "C" fn on_click(node: Node, user: *mut c_void) {
+    extern "C" fn on_click(event: &events::Event, user: *mut c_void) {
+        let node = events::current_target(event);
         let state = unsafe { &mut *user.cast::<State>() };
         state.calls += 1;
         state.results.push(quit(state.app));
@@ -93,7 +67,7 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
         calls: 0,
         results: vec![],
     };
-    let pages = [0, 1].map(|_| {
+    let mut pages = [0, 1].map(|_| {
         let window = unsafe {
             create_window(
                 app,
@@ -108,14 +82,18 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
         (Page { window, dom }, shell, node)
     });
     APP.with_borrow_mut(|a| a.phase = Phase::Running);
-    let (page, _, button) = &pages[0];
-    assert_eq!(
-        set_click(*button, Some(on_click), (&raw mut state).cast()),
-        Status::Ok
-    );
-    let chain = [NodeId::from_u64(button.id)];
-    page.dispatch(&chain);
-    page.dispatch(&chain);
+    let (page, _, button) = &mut pages[0];
+    let listener = unsafe {
+        events::add(
+            *button,
+            c"click".as_ptr(),
+            Some(on_click),
+            (&raw mut state).cast(),
+        )
+    };
+    assert_ne!(listener.id, 0);
+    click(page, *button);
+    click(page, *button);
     assert_eq!(state.calls, 1);
     assert_eq!(
         state.results,
@@ -134,7 +112,8 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
 
 #[test]
 fn click_can_replace_its_target_and_close_invalidates_handles() {
-    extern "C" fn update(node: Node, _: *mut c_void) {
+    extern "C" fn update(event: &events::Event, _: *mut c_void) {
+        let node = events::current_target(event);
         unsafe { text::set_text(node, c"1 < 2".as_ptr()) };
     }
     let app = create();
@@ -148,16 +127,20 @@ fn click_can_replace_its_target_and_close_invalidates_handles() {
     let doc = get_document(window);
     let button = unsafe { find(doc, c"b".as_ptr()) };
     let span = unsafe { find(doc, c"s".as_ptr()) };
-    let page = Page {
+    let mut page = Page {
         window,
         dom: APP.with_borrow(|a| a.windows[&window].dom.clone()),
     };
-    assert_eq!(
-        set_click(button, Some(update), std::ptr::null_mut()),
-        Status::Ok
-    );
-    let chain = page.dom.borrow().node_chain(NodeId::from_u64(span.id));
-    page.dispatch(&chain);
+    let listener = unsafe {
+        events::add(
+            button,
+            c"click".as_ptr(),
+            Some(update),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(listener.id, 0);
+    click(&mut page, span);
     assert_eq!(valid(span), 0);
     assert_eq!(
         page.dom
@@ -181,24 +164,14 @@ impl Document for Page {
     }
 
     fn handle_ui_event(&mut self, event: UiEvent) {
-        let mut pending = Vec::new();
-        let mut driver = EventDriver::new(&mut self.dom, Clicks(&mut pending));
-        driver.handle_ui_event(event);
-        for chain in pending {
-            self.dispatch(&chain);
-        }
+        self.drive(Some(event));
     }
 
     fn poll(&mut self, _: Option<Context<'_>>) -> bool {
         if !self.dom.borrow().has_pending_events() {
             return false;
         }
-        let mut pending = Vec::new();
-        let mut driver = EventDriver::new(&mut self.dom, Clicks(&mut pending));
-        driver.flush_pending_events();
-        for chain in pending {
-            self.dispatch(&chain);
-        }
+        self.drive(None);
         true
     }
 }
@@ -237,4 +210,72 @@ extern "C" fn run(id: Handle) -> Status {
         });
         result.ok_or(Status::Error)
     })
+}
+
+#[cfg(test)]
+fn click(page: &mut Page, node: Node) {
+    use blitz_traits::events::{
+        BlitzPointerEvent, BlitzPointerId, EventDispatchSource, PointerCoords,
+    };
+    let data = BlitzPointerEvent {
+        id: BlitzPointerId::mouse(),
+        is_primary: true,
+        coords: PointerCoords {
+            client_x: 12.,
+            client_y: 34.,
+            page_x: 12.,
+            page_y: 34.,
+            screen_x: 12.,
+            screen_y: 34.,
+        },
+        button: Default::default(),
+        buttons: Default::default(),
+        mods: Default::default(),
+        details: Default::default(),
+        element: Default::default(),
+        active_pointers: Default::default(),
+    };
+    page.dom.borrow_mut().queue_event(DomEvent::new(
+        NodeId::from_u64(node.id),
+        DomEventData::Click(data),
+        EventDispatchSource::UserAgent,
+        blitz_traits::time::Timestamp::ZERO,
+    ));
+    assert!(page.poll(None));
+}
+
+#[test]
+fn prevent_default_blocks_checkbox_toggle() {
+    extern "C" fn cancel(event: &events::Event, user: *mut c_void) {
+        unsafe { *user.cast::<f32>() = events::client_x(event) };
+        events::prevent_default(event);
+    }
+    let app = create();
+    let window = unsafe {
+        create_window(
+            app,
+            c"Test".as_ptr(),
+            c"<input type='checkbox' id='box'>".as_ptr(),
+        )
+    };
+    let mut page = Page {
+        window,
+        dom: APP.with_borrow(|a| a.windows[&window].dom.clone()),
+    };
+    let node = unsafe { find(get_document(window), c"box".as_ptr()) };
+    let checked = || {
+        node.read(|_, n| n.element_data()?.checkbox_input_checked())
+            .unwrap()
+    };
+    let mut x = 0f32;
+    let listener =
+        unsafe { events::add(node, c"click".as_ptr(), Some(cancel), (&raw mut x).cast()) };
+    click(&mut page, node);
+    assert_eq!(x, 12.);
+    assert!(!checked());
+    assert_eq!(events::remove(node, listener), Status::Ok);
+    click(&mut page, node);
+    assert!(checked());
+    drop(page);
+    assert_eq!(destroy_app(app), Status::Ok);
 }

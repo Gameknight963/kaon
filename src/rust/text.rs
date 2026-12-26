@@ -27,19 +27,18 @@ unsafe extern "C" fn set_text_n(node: Node, text: *const c_char, length: usize) 
 }
 
 fn replace_text(node: Node, text: Outcome<&str>) -> Status {
-    node.edit(|dom, id, clicks| {
+    node.edit(|dom, id, listeners| {
         let text = text?;
         if dom.get_node(id).unwrap().is_text_node() {
             dom.mutate().set_node_text(id, text);
             return Ok(());
         }
-        let mut edit = dom.mutate();
-        for child in edit.child_ids(id) {
-            edit.remove_and_drop_node_with(child, &mut |n| {
-                clicks.remove(&n);
-            });
+        let children = dom.mutate().child_ids(id);
+        for child in children {
+            listeners.destroy(dom, child);
         }
         if !text.is_empty() {
+            let mut edit = dom.mutate();
             let child = edit.create_text_node(text);
             edit.append_children(id, &[child]);
         }

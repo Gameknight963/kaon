@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 impl Handle {
     fn element(self, lookup: impl FnOnce(&mut BaseDocument) -> Option<NodeId>) -> Element {
-        self.with_dom(lookup)
+        self.with_dom(|dom, _| lookup(dom))
             .map(|id| self.node(id))
             .unwrap_or_default()
     }
@@ -36,18 +36,20 @@ unsafe extern "C" fn query(doc: Handle, selector: *const c_char) -> Element {
 
 #[unsafe(export_name = "KaonElement_QuerySelector")]
 unsafe extern "C" fn query_in(element: Element, selector: *const c_char) -> Element {
-    element.document.element(|dom| {
-        let id = element.resolve(dom).ok()?;
-        dom.get_node(id)?.element_data()?;
-        dom.query_selector_in(id, unsafe { utf8(selector).ok()? })
-            .ok()
-            .flatten()
-    })
+    element
+        .read(|dom, n| {
+            n.element_data()?;
+            let id = dom
+                .query_selector_in(n.id, unsafe { utf8(selector).ok()? })
+                .ok()??;
+            Some(element.document.node(id))
+        })
+        .unwrap_or_default()
 }
 
 #[unsafe(export_name = "KaonDocument_CreateTextNode")]
 unsafe extern "C" fn create_text(doc: Handle, value: *const c_char) -> Node {
-    doc.with_dom(|dom| {
+    doc.with_dom(|dom, _| {
         let value = unsafe { utf8(value).ok()? };
         Some(doc.node(dom.mutate().create_text_node(value)))
     })
