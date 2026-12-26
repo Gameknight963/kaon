@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Kaon.NET</AssemblyName>
+    <RootNamespace>Kaon</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- CMake passes its exact output path. Direct dotnet builds use build/cargo. -->
+  <PropertyGroup Condition="'$(KaonNativeLibrary)' == ''">
+    <KaonFileName>libkaon.so</KaonFileName>
+    <KaonFileName Condition="$([MSBuild]::IsOSPlatform('Windows'))">kaon.dll</KaonFileName>
+    <KaonFileName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libkaon.dylib</KaonFileName>
+    <KaonNativeLibrary>$(MSBuildThisFileDirectory)../../../build/cargo/$(Configuration.ToLowerInvariant())/$(KaonFileName)</KaonNativeLibrary>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(KaonNativeLibrary)" Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckNativeLibrary" BeforeTargets="PrepareForBuild" Condition="!Exists('$(KaonNativeLibrary)')">
+    <Error Text="Missing $(KaonNativeLibrary). Build the kaon CMake target for $(Configuration) or pass -p:KaonNativeLibrary=path/to/the/native/library." />
+  </Target>
+</Project>

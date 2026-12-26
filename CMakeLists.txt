@@ -56,3 +56,36 @@ if(BUILD_TESTING)
     add_test(NAME kaon_dom COMMAND "${CARGO}" test --lib --target-dir "${cargo_target}"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
+
+find_program(DOTNET dotnet)
+set(dotnet_available OFF)
+if(DOTNET)
+    execute_process(COMMAND "${DOTNET}" --version
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE dotnet_version OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(dotnet_version VERSION_GREATER_EQUAL 10)
+        set(dotnet_available ON)
+    endif()
+endif()
+option(KAON_BUILD_DOTNET "Build the .NET bindings and C# counter" ${dotnet_available})
+if(KAON_BUILD_DOTNET)
+    if(NOT dotnet_available)
+        message(FATAL_ERROR "KAON_BUILD_DOTNET requires the .NET 10 SDK or newer")
+    endif()
+    set(dotnet_artifacts "${CMAKE_CURRENT_BINARY_DIR}/dotnet")
+    set(dotnet_project "examples/counter-csharp/Kaon.Counter.csproj")
+    if(BUILD_TESTING)
+        set(dotnet_project "Kaon.slnx")
+        add_test(NAME kaon_dotnet COMMAND "${DOTNET}"
+            "${dotnet_artifacts}/bin/Kaon.Tests/${profile}/Kaon.Tests.dll")
+    endif()
+    add_custom_target(kaon_dotnet ALL
+        # The Visual Studio developer shell exports Platform for native builds.
+        COMMAND "${CMAKE_COMMAND}" -E env --unset=Platform "${DOTNET}" build "${dotnet_project}"
+                --configuration "$<IF:$<CONFIG:Debug>,Debug,Release>"
+                --artifacts-path "${dotnet_artifacts}"
+                "-p:KaonNativeLibrary=${library}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VERBATIM USES_TERMINAL)
+    add_dependencies(kaon_dotnet kaon)
+endif()

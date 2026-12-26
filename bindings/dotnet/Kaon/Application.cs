@@ -1,0 +1,175 @@
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+
+namespace Kaon;
+
+/// <summary>Owns the windows and the native UI loop on the creating thread.</summary>
+public sealed class Application : IDisposable
+{
+    private readonly int _threadId = Environment.CurrentManagedThreadId;
+    private ExceptionDispatchInfo? _runFailure;
+    private DispatchFrame? _dispatch;
+    private bool _reportingException;
+
+    internal ApplicationHandle Handle { get; }
+    public bool IsDisposed { get; private set; }
+    public bool IsRunning { get; private set; }
+
+    /// <summary>Reports exceptions thrown synchronously by event handlers.
+    /// Set Handled to continue dispatch. Otherwise DispatchEvent or Run
+    /// rethrows the exception after native code returns.</summary>
+    public event Action<UnhandledExceptionEventArgs>? UnhandledException;
+
+    public Application()
+    {
+        Handle = Native.KaonApplication_Create();
+        if (Handle.Id == 0)
+            throw new InvalidOperationException("Kaon supports one active application per UI thread and one Run per process.");
+    }
+
+    internal void CheckThread()
+    {
+        if (Environment.CurrentManagedThreadId != _threadId)
+            throw new InvalidOperationException("Kaon must be used on its application thread.");
+    }
+
+    internal void CheckAlive()
+    {
+        CheckThread();
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+    }
+
+    /// <summary>Runs the UI loop until the last window closes. On Windows,
+    /// mark the entry point with <c>[STAThread]</c> for OLE support.</summary>
+    public void Run()
+    {
+        CheckAlive();
+        if (IsRunning || _dispatch != null)
+            throw new InvalidOperationException("Cannot start the event loop during dispatch.");
+        if (OperatingSystem.IsWindows() && Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+            throw new InvalidOperationException("Kaon requires an STA thread on Windows. Add [STAThread] to Main.");
+
+        IsRunning = true;
+        Result result;
+        try
+        {
+            result = Native.KaonApplication_Run(Handle);
+        }
+        finally
+        {
+            IsRunning = false;
+        }
+
+        ExceptionDispatchInfo? failure = _runFailure;
+        _runFailure = null;
+        failure?.Throw();
+        result.Check();
+    }
+
+    /// <summary>Requests that all windows close after the current callback returns.
+    /// May be called repeatedly while the event loop is running.</summary>
+    public void Quit()
+    {
+        CheckAlive();
+        Native.KaonApplication_Quit(Handle).Check();
+    }
+
+    public void Dispose()
+    {
+        if (IsDisposed)
+            return;
+        CheckThread();
+        Native.KaonApplication_Destroy(Handle).Check();
+        IsDisposed = true;
+    }
+
+    // Each nested dispatch has its own exception boundary and borrowed data.
+    private sealed class DispatchFrame
+    {
+        public GCHandle Payload;
+        public ExceptionDispatchInfo? Failure;
+    }
+
+    internal unsafe bool Dispatch(Node target, string type, object? data, bool bubbles, bool cancelable)
+    {
+        CheckAlive();
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        DispatchFrame? previous = _dispatch;
+        DispatchFrame frame = new();
+        _dispatch = frame;
+        try
+        {
+            EventInit init = new() { Bubbles = bubbles ? 1 : 0, Cancelable = cancelable ? 1 : 0 };
+            if (data != null)
+            {
+                frame.Payload = GCHandle.Alloc(data);
+                init.Data = GCHandle.ToIntPtr(frame.Payload).ToPointer();
+            }
+
+            Result result;
+            fixed (byte* name = Utf8.Encode(type, stackalloc byte[Utf8.BufferSize]))
+                result = Native.KaonNode_DispatchEvent(target.Handle, name, &init);
+            frame.Failure?.Throw();
+            if (result == Result.DefaultPrevented)
+                return false;
+            result.Check();
+            return true;
+        }
+        finally
+        {
+            _dispatch = previous;
+            if (frame.Payload.IsAllocated)
+                frame.Payload.Free();
+        }
+    }
+
+    internal unsafe object? GetPayload(KaonEvent* e)
+    {
+        // A native caller can supply arbitrary data. Only unwrap our own handle.
+        if (_dispatch is { Payload.IsAllocated: true } frame &&
+            Native.KaonEvent_GetData(e) == GCHandle.ToIntPtr(frame.Payload).ToPointer())
+            return frame.Payload.Target;
+        return null;
+    }
+
+    // Never unwind a managed exception through Rust. A handled failure allows
+    // dispatch to continue. Otherwise the nearest managed entry point rethrows.
+    internal bool HandleException(Exception exception)
+    {
+        if (!_reportingException && UnhandledException is Action<UnhandledExceptionEventArgs> observer)
+        {
+            UnhandledExceptionEventArgs args = new(exception);
+            try
+            {
+                _reportingException = true;
+                observer(args);
+                if (args.Handled)
+                    return true;
+            }
+            catch (Exception observerError)
+            {
+                exception = new AggregateException(exception, observerError);
+            }
+            finally
+            {
+                _reportingException = false;
+            }
+        }
+
+        if (_dispatch != null)
+            _dispatch.Failure ??= ExceptionDispatchInfo.Capture(exception);
+        else
+        {
+            _runFailure ??= ExceptionDispatchInfo.Capture(exception);
+            Native.KaonApplication_Quit(Handle);
+        }
+        return false;
+    }
+}
+
+public sealed class UnhandledExceptionEventArgs : EventArgs
+{
+    internal UnhandledExceptionEventArgs(Exception exception) => Exception = exception;
+    public Exception Exception { get; }
+    public bool Handled { get; set; }
+}
