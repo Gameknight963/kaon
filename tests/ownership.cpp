@@ -9,6 +9,7 @@
 int main() {
     const char *html = "<div id='parent'><button id='child'><span id='label'>0</span></button></div>";
     auto app = KaonApplication_Create();
+    CHECK(KaonApplication_Quit(app) == KaonInvalidState);
     auto first = KaonWindow_Create(app, "First", html);
     auto second = KaonWindow_Create(app, "Second", html);
     auto doc = KaonWindow_GetDocument(first);
@@ -38,6 +39,7 @@ int main() {
     CHECK(KaonWindow_Destroy(first) == KaonInvalidHandle);
     CHECK(KaonNode_IsValid(sibling));
     CHECK(KaonApplication_Destroy(app) == KaonOk);
+    CHECK(KaonApplication_Quit(app) == KaonInvalidHandle);
     auto next = KaonApplication_Create();
     auto replacement = KaonWindow_Create(next, "Replacement", html);
     CHECK(KaonWindow_GetDocument(replacement).Id != 0);

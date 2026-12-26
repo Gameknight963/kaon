@@ -34,6 +34,9 @@ impl Page {
     // may be borrowed when C calls back into the node API.
     fn dispatch(&self, chain: &[NodeId]) {
         let listener = APP.with_borrow(|app| {
+            if app.phase == Phase::Quitting {
+                return None;
+            }
             let window = app.windows.get(&self.window)?;
             chain.iter().find_map(|id| {
                 let &(callback, user) = window.clicks.get(id)?;
@@ -51,6 +54,80 @@ impl Page {
             callback(node, user);
         }
     }
+}
+
+#[test]
+fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
+    use blitz_traits::shell::ShellProvider;
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Shell(AtomicU64);
+    impl ShellProvider for Shell {
+        fn request_window_close(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    struct State {
+        app: Handle,
+        calls: usize,
+        results: Vec<Status>,
+    }
+    extern "C" fn on_click(node: Node, user: *mut c_void) {
+        let state = unsafe { &mut *user.cast::<State>() };
+        state.calls += 1;
+        state.results.push(quit(state.app));
+        state.results.push(quit(state.app));
+        state.results.push(destroy_app(state.app));
+        state
+            .results
+            .push(unsafe { set_text(node, c"Done".as_ptr()) });
+    }
+
+    let app = create();
+    let mut state = State {
+        app,
+        calls: 0,
+        results: vec![],
+    };
+    let pages = [0, 1].map(|_| {
+        let window = unsafe {
+            create_window(
+                app,
+                c"Test".as_ptr(),
+                c"<button id='b'>Quit</button>".as_ptr(),
+            )
+        };
+        let dom = APP.with_borrow(|a| a.windows[&window].dom.clone());
+        let shell = Arc::new(Shell::default());
+        dom.borrow_mut().set_shell_provider(shell.clone());
+        let node = unsafe { find(get_document(window), c"b".as_ptr()) };
+        (Page { window, dom }, shell, node)
+    });
+    APP.with_borrow_mut(|a| a.phase = Phase::Running);
+    let (page, _, button) = &pages[0];
+    assert_eq!(
+        set_click(*button, Some(on_click), (&raw mut state).cast()),
+        Status::Ok
+    );
+    let chain = [NodeId::from_u64(button.id)];
+    page.dispatch(&chain);
+    page.dispatch(&chain);
+    assert_eq!(state.calls, 1);
+    assert_eq!(
+        state.results,
+        [Status::Ok, Status::Ok, Status::InvalidState, Status::Ok]
+    );
+    for (page, shell, node) in pages {
+        assert_eq!(shell.0.load(Ordering::Relaxed), 1);
+        assert_eq!(valid(node), 1);
+        drop(page);
+        assert_eq!(valid(node), 0);
+    }
+    APP.with_borrow_mut(|a| a.phase = Phase::Finished);
+    assert_eq!(quit(app), Status::InvalidState);
+    assert_eq!(destroy_app(app), Status::Ok);
 }
 
 #[test]
@@ -128,12 +205,11 @@ impl Document for Page {
 extern "C" fn run(id: Handle) -> Status {
     status(|| {
         let windows = APP.with_borrow_mut(|app| {
-            app.check(id)?;
-            if app.ran || app.windows.is_empty() {
+            app.validate(id)?;
+            if app.phase != Phase::Ready || app.windows.is_empty() {
                 return Err(Status::InvalidState);
             }
-            app.running = true;
-            app.ran = true;
+            app.phase = Phase::Running;
             Ok(app
                 .windows
                 .iter()
@@ -155,7 +231,7 @@ extern "C" fn run(id: Handle) -> Status {
         });
         APP.with_borrow_mut(|app| {
             app.windows.clear();
-            app.running = false;
+            app.phase = Phase::Finished;
         });
         result.ok_or(Status::Error)
     })

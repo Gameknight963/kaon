@@ -27,6 +27,11 @@ typedef enum KaonResult {
  * Run or before starting it to release all remaining windows and documents. */
 KaonApplication KaonApplication_Create(void);
 KaonResult KaonApplication_Run(KaonApplication app);
+/* Request that all windows close after the current callback returns.
+ * Repeated requests during Run are harmless. Outside Run this returns
+ * KaonInvalidState. Run returns KaonOk on normal shutdown; the caller
+ * still owns the application and the process continues. */
+KaonResult KaonApplication_Quit(KaonApplication app);
 KaonResult KaonApplication_Destroy(KaonApplication app);
 
 /* Create and destroy windows before Run. Closing a running window releases
