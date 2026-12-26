@@ -52,8 +52,57 @@ static void DeleteTarget(KaonEvent *event, void *user) {
     KaonNode_Destroy(KaonEvent_GetTarget(event));
 }
 
+typedef struct Lifetime {
+    KaonNode Node;
+    KaonListener Listener;
+    int Calls, Releases, Active, ReleasedEarly, ValidAtRelease;
+} Lifetime;
+
+static void Release(void *user) {
+    Lifetime *state = user;
+    ++state->Releases;
+    state->ReleasedEarly = state->Active;
+    state->ValidAtRelease = KaonNode_IsValid(state->Node);
+}
+
+static void RemoveNested(KaonEvent *event, void *user) {
+    Lifetime *state = user;
+    ++state->Active;
+    if (++state->Calls == 1)
+        KaonNode_DispatchEvent(state->Node, "nested-removal", NULL);
+    else
+        KaonNode_RemoveEventListener(KaonEvent_GetCurrentTarget(event), state->Listener);
+    --state->Active;
+}
+
+static int TestCleanup(KaonApplication app) {
+    KaonWindow window = KaonWindow_Create(app, "Lifetime", "<div id=p><span id=t>text</span></div>");
+    KaonDocument doc = KaonWindow_GetDocument(window);
+    KaonNode parent = KaonDocument_GetElementById(doc, "p");
+    KaonNode child = KaonDocument_GetElementById(doc, "t");
+    Lifetime state = {0};
+    state.Node = child;
+    CHECK(!KaonNode_AddEventListenerEx(child, "", Record, &state, Release).Id);
+    CHECK(!state.Releases);
+    state.Listener = KaonNode_AddEventListenerEx(child, "nested-removal", RemoveNested, &state, Release);
+    CHECK(KaonNode_DispatchEvent(child, "nested-removal", NULL) == KaonOk);
+    CHECK(state.Calls == 2 && state.Releases == 1 && !state.ReleasedEarly && state.ValidAtRelease);
+    CHECK(KaonNode_RemoveEventListener(child, state.Listener) == KaonInvalidHandle);
+    CHECK(KaonNode_AddCaptureEventListenerEx(child, "edit", Record, &state, Release).Id);
+    CHECK(KaonNode_Remove(child) == KaonOk && state.Releases == 1);
+    CHECK(KaonNode_AppendChild(parent, child) == KaonOk);
+    CHECK(KaonNode_SetText(parent, "new") == KaonOk);
+    CHECK(state.Releases == 2 && !state.ValidAtRelease);
+    state.Node = parent;
+    CHECK(KaonNode_AddEventListenerEx(parent, "edit", Record, &state, Release).Id);
+    CHECK(KaonWindow_Destroy(window) == KaonOk);
+    CHECK(state.Releases == 3 && !state.ValidAtRelease);
+    return 0;
+}
+
 int main(void) {
     KaonApplication app = KaonApplication_Create();
+    CHECK(TestCleanup(app) == 0);
     KaonWindow window = KaonWindow_Create(app, "Events", "<div id=p><button id=t>Test</button></div>");
     KaonDocument doc = KaonWindow_GetDocument(window);
     KaonNode parent = KaonDocument_GetElementById(doc, "p");
@@ -111,6 +160,10 @@ int main(void) {
     CHECK(KaonNode_DispatchEvent(target, "destroy", &init) == KaonOk);
     CHECK(!strcmp(trace.Order, "RNLB") && !trace.Failed);
     CHECK(KaonNode_DispatchEvent(target, "destroy", NULL) == KaonInvalidHandle);
+    Lifetime state = {0};
+    state.Node = parent;
+    CHECK(KaonNode_AddEventListenerEx(parent, "edit", Record, &state, Release).Id);
     CHECK(KaonApplication_Destroy(app) == KaonOk);
+    CHECK(state.Releases == 1 && !state.ValidAtRelease);
     return 0;
 }

@@ -7,6 +7,20 @@ use std::ptr;
 use std::rc::Weak;
 
 type Callback = extern "C" fn(&Event, *mut c_void);
+type Destroy = extern "C" fn(*mut c_void);
+
+// Keep the user data alive independently of the registration. An active
+// callback can remove itself while another dispatch still holds a snapshot.
+pub(super) struct Cleanup {
+    destroy: Destroy,
+    user: *mut c_void,
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        (self.destroy)(self.user);
+    }
+}
 
 struct Listener {
     id: Handle,
@@ -15,11 +29,14 @@ struct Listener {
     capture: bool,
     callback: Callback,
     user: *mut c_void,
+    cleanup: Option<Rc<Cleanup>>,
 }
 
 #[derive(Default)]
 pub(super) struct Listeners {
     nodes: HashMap<NodeId, Vec<Rc<Listener>>>,
+    // Node::edit releases these after dropping the registry and DOM borrows.
+    pub(super) removed: Vec<Rc<Cleanup>>,
     // Blitz runs default actions after listeners, indexing the original target.
     // Detach deleted targets now but keep their storage until the driver returns.
     active: Option<NodeId>,
@@ -28,6 +45,13 @@ pub(super) struct Listeners {
 }
 
 impl Listeners {
+    fn forget(&mut self, id: NodeId) {
+        if let Some(entries) = self.nodes.remove(&id) {
+            self.removed
+                .extend(entries.into_iter().filter_map(|l| l.cleanup.clone()));
+        }
+    }
+
     pub fn live(&self, id: NodeId) -> bool {
         !self.retired.contains(&id)
     }
@@ -39,13 +63,13 @@ impl Listeners {
         {
             for child in blitz_dom::traversal::TreeTraverser::new_with_root(dom, id) {
                 self.retired.insert(child);
-                self.nodes.remove(&child);
+                self.forget(child);
             }
             dom.mutate().remove_node(id);
             self.roots.push(id);
         } else {
             dom.mutate().remove_and_drop_node_with(id, &mut |n| {
-                self.nodes.remove(&n);
+                self.forget(n);
             });
         }
     }
@@ -64,6 +88,7 @@ unsafe fn register(
     callback: Option<Callback>,
     user: *mut c_void,
     capture: bool,
+    destroy: Option<Destroy>,
 ) -> Handle {
     let (Ok(name), Some(callback)) = (unsafe { utf8(name) }, callback) else {
         return Handle::default();
@@ -93,6 +118,7 @@ unsafe fn register(
             capture,
             callback,
             user,
+            cleanup: destroy.map(|destroy| Rc::new(Cleanup { destroy, user })),
         }));
         result = key;
         Ok(())
@@ -107,7 +133,7 @@ pub(super) unsafe extern "C" fn add(
     callback: Option<Callback>,
     user: *mut c_void,
 ) -> Handle {
-    unsafe { register(node, name, callback, user, false) }
+    unsafe { register(node, name, callback, user, false, None) }
 }
 
 #[unsafe(export_name = "KaonNode_AddCaptureEventListener")]
@@ -117,7 +143,29 @@ unsafe extern "C" fn capture(
     callback: Option<Callback>,
     user: *mut c_void,
 ) -> Handle {
-    unsafe { register(node, name, callback, user, true) }
+    unsafe { register(node, name, callback, user, true, None) }
+}
+
+#[unsafe(export_name = "KaonNode_AddEventListenerEx")]
+unsafe extern "C" fn add_ex(
+    node: Node,
+    name: *const c_char,
+    callback: Option<Callback>,
+    user: *mut c_void,
+    destroy: Option<Destroy>,
+) -> Handle {
+    unsafe { register(node, name, callback, user, false, destroy) }
+}
+
+#[unsafe(export_name = "KaonNode_AddCaptureEventListenerEx")]
+unsafe extern "C" fn capture_ex(
+    node: Node,
+    name: *const c_char,
+    callback: Option<Callback>,
+    user: *mut c_void,
+    destroy: Option<Destroy>,
+) -> Handle {
+    unsafe { register(node, name, callback, user, true, destroy) }
 }
 
 #[unsafe(export_name = "KaonNode_RemoveEventListener")]
@@ -128,7 +176,9 @@ pub(super) extern "C" fn remove(node: Node, key: Handle) -> Status {
             .iter()
             .position(|l| l.id == key)
             .ok_or(Status::InvalidHandle)?;
-        list.remove(index);
+        if let Some(cleanup) = &list.remove(index).cleanup {
+            listeners.removed.push(cleanup.clone());
+        }
         if list.is_empty() {
             listeners.nodes.remove(&id);
         }
@@ -255,7 +305,10 @@ fn dispatch(
         for entry in step.listeners {
             // Release the strong reference before calling C. Even nested dispatch
             // must see a removal made by a callback that is still on the stack.
-            let Some((callback, user)) = entry.upgrade().map(|l| (l.callback, l.user)) else {
+            let Some((callback, user, _keep_alive)) = entry
+                .upgrade()
+                .map(|l| (l.callback, l.user, l.cleanup.clone()))
+            else {
                 continue;
             };
             if APP.with_borrow(|app| app.phase == Phase::Quitting) {

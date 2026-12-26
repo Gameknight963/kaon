@@ -159,12 +159,13 @@ extern "C" fn quit(id: Handle) -> Status {
 #[unsafe(export_name = "KaonApplication_Destroy")]
 extern "C" fn destroy_app(id: Handle) -> Status {
     status(|| {
+        // Destructors can call Kaon. Release ownership before invoking them.
         APP.with_borrow_mut(|app| {
             app.check_idle(id)?;
-            app.windows.clear();
             app.id = Handle::default();
-            Ok(())
+            Ok(std::mem::take(&mut app.windows))
         })
+        .map(drop)
     })
 }
 
@@ -205,9 +206,9 @@ extern "C" fn destroy_window(id: Handle) -> Status {
             if matches!(app.phase, Phase::Running | Phase::Quitting) {
                 return Err(Status::InvalidState);
             }
-            app.windows.remove(&id).ok_or(Status::InvalidHandle)?;
-            Ok(())
+            app.windows.remove(&id).ok_or(Status::InvalidHandle)
         })
+        .map(drop)
     })
 }
 
@@ -267,15 +268,18 @@ impl Node {
         f: impl FnOnce(&mut BaseDocument, NodeId, &mut Listeners) -> Outcome<()>,
     ) -> Status {
         status(|| {
-            APP.with_borrow_mut(|app| {
+            let (result, removed) = APP.with_borrow_mut(|app| {
                 let window = app.document(self.document)?;
                 let mut dom = window
                     .dom
                     .try_borrow_mut()
                     .map_err(|_| Status::InvalidState)?;
                 let id = self.resolve(&dom, &window.listeners)?;
-                f(&mut dom, id, &mut window.listeners)
-            })
+                let result = f(&mut dom, id, &mut window.listeners);
+                Ok((result, std::mem::take(&mut window.listeners.removed)))
+            })?;
+            drop(removed);
+            result
         })
     }
 }

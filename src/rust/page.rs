@@ -9,9 +9,7 @@ struct Page {
 
 impl Drop for Page {
     fn drop(&mut self) {
-        APP.with_borrow_mut(|app| {
-            app.windows.remove(&self.window);
-        });
+        drop(APP.with_borrow_mut(|app| app.windows.remove(&self.window)));
     }
 }
 
@@ -204,10 +202,11 @@ extern "C" fn run(id: Handle) -> Status {
             }
             event_loop.run_app(Box::new(app)).ok()
         });
-        APP.with_borrow_mut(|app| {
-            app.windows.clear();
+        let remaining = APP.with_borrow_mut(|app| {
             app.phase = Phase::Finished;
+            std::mem::take(&mut app.windows)
         });
+        drop(remaining);
         result.ok_or(Status::Error)
     })
 }

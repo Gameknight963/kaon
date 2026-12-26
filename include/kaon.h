@@ -194,8 +194,14 @@ typedef struct KaonEventInit {
  * Each registration returns a distinct handle, or zero on failure. Listeners
  * added during dispatch start on the next event. Removal takes effect immediately. */
 typedef void (*KaonEventFn)(KaonEvent *event, void *user);
+typedef void (*KaonDestroyFn)(void *user);
 KaonListener KaonNode_AddEventListener(KaonNode node, const char *type, KaonEventFn callback, void *user);
 KaonListener KaonNode_AddCaptureEventListener(KaonNode node, const char *type, KaonEventFn callback, void *user);
+/* After successful registration, Kaon calls destroy(user), if supplied, once
+ * the listener is removed and its last active callback returns. This includes
+ * removal during teardown. A failed registration leaves user with the caller. */
+KaonListener KaonNode_AddEventListenerEx(KaonNode node, const char *type, KaonEventFn callback, void *user, KaonDestroyFn destroy);
+KaonListener KaonNode_AddCaptureEventListenerEx(KaonNode node, const char *type, KaonEventFn callback, void *user, KaonDestroyFn destroy);
 KaonResult KaonNode_RemoveEventListener(KaonNode node, KaonListener listener);
 
 /* Synchronous listener dispatch without native default actions. NULL init
