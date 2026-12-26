@@ -1,6 +1,7 @@
 #ifndef KAON_H
 #define KAON_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -8,7 +9,8 @@ extern "C" {
 #endif
 
 /* Call on the main thread. Handles are opaque, copyable values. Zero means
- * creation or lookup failed. All input strings are NUL-terminated UTF-8. */
+ * creation or lookup failed. Strings are UTF-8 and NUL-terminated unless
+ * an explicit byte length is supplied. */
 typedef struct KaonApplication { uint64_t Id; } KaonApplication;
 typedef struct KaonWindow { uint64_t Id; } KaonWindow;
 typedef struct KaonDocument { uint64_t Id; } KaonDocument;
@@ -42,8 +44,24 @@ KaonResult KaonWindow_Destroy(KaonWindow window);
 
 KaonNode KaonDocument_GetElementById(KaonDocument document, const char *id);
 int KaonNode_IsValid(KaonNode node);
-/* SetText destroys the previous children and inserts plain text. */
+/* Both setters replace the children with plain text. SetTextN reads exactly
+ * length bytes without a terminator. Embedded NULs and invalid UTF-8 are
+ * rejected. Passing NULL with length zero clears the text. */
 KaonResult KaonNode_SetText(KaonNode node, const char *text);
+KaonResult KaonNode_SetTextN(KaonNode node, const char *text, size_t length);
+
+/* Returns the full descendant text length in bytes, excluding the NUL, or
+ * SIZE_MAX on failure. Pass NULL, 0 to measure. With capacity > 0, buffer
+ * must be writable and receives a NUL-terminated UTF-8 prefix (empty on
+ * failure). A result >= capacity means the full string did not fit. */
+size_t KaonNode_GetText(KaonNode node, char *buffer, size_t capacity);
+
+/* Returns an independent copy, including for empty text, or NULL on failure.
+ * The caller must release the copy with Kaon_Free, even after app destruction. */
+char *KaonNode_GetTextAlloc(KaonNode node);
+/* Accepts NULL or a live allocation returned by Kaon. */
+void Kaon_Free(void *ptr);
+
 /* Remove detaches without destroying. AppendChild moves an existing subtree
  * within the same document. Destroy invalidates every handle in the subtree. */
 KaonResult KaonNode_Remove(KaonNode node);

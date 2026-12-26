@@ -282,24 +282,6 @@ extern "C" fn set_click(node: Node, click: Option<Click>, user: *mut c_void) -> 
     })
 }
 
-#[unsafe(export_name = "KaonNode_SetText")]
-unsafe extern "C" fn set_text(node: Node, text: *const c_char) -> Status {
-    node.edit(|dom, id, clicks| {
-        let text = unsafe { utf8(text)? };
-        let mut edit = dom.mutate();
-        for child in edit.child_ids(id) {
-            edit.remove_and_drop_node_with(child, &mut |n| {
-                clicks.remove(&n);
-            });
-        }
-        if !text.is_empty() {
-            let child = edit.create_text_node(text);
-            edit.append_children(id, &[child]);
-        }
-        Ok(())
-    })
-}
-
 #[unsafe(export_name = "KaonNode_Remove")]
 extern "C" fn detach(node: Node) -> Status {
     node.edit(|dom, id, _| {
@@ -339,3 +321,4 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
     })
 }
 mod page;
+mod text;

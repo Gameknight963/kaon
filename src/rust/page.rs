@@ -82,7 +82,7 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
         state.results.push(destroy_app(state.app));
         state
             .results
-            .push(unsafe { set_text(node, c"Done".as_ptr()) });
+            .push(unsafe { text::set_text(node, c"Done".as_ptr()) });
     }
 
     let app = create();
@@ -133,7 +133,7 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
 #[test]
 fn click_can_replace_its_target_and_close_invalidates_handles() {
     extern "C" fn update(node: Node, _: *mut c_void) {
-        unsafe { set_text(node, c"1 < 2".as_ptr()) };
+        unsafe { text::set_text(node, c"1 < 2".as_ptr()) };
     }
     let app = create();
     let window = unsafe {

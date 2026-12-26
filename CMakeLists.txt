@@ -38,6 +38,11 @@ set_target_properties(counter PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}"
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(kaon_text_test tests/text.c)
+    target_compile_features(kaon_text_test PRIVATE c_std_11)
+    target_link_libraries(kaon_text_test PRIVATE Kaon::Kaon)
+    set_target_properties(kaon_text_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}")
+    add_test(NAME kaon_text COMMAND kaon_text_test)
     enable_language(CXX)
     add_executable(ownership tests/ownership.cpp)
     target_compile_features(ownership PRIVATE cxx_std_11)
