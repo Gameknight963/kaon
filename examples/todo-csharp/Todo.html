@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; padding: 32px 18px; background: #f1f0f8;
+        font: 16px "Segoe UI", sans-serif; color: #29273e;
+    }
+    main {
+        width: 100%; max-width: 600px; margin: 0 auto;
+        background: white; border-radius: 18px;
+        box-shadow: 0 10px 28px rgba(50, 37, 99, 0.1);
+    }
+    header {
+        position: relative; overflow: hidden; border-radius: 18px 18px 0 0;
+        background: linear-gradient(110deg, #453581 0%, #7860cb 50%, #f3a2a2 100%);
+        padding: 24px 30px; color: white;
+    }
+    .sky { position: absolute; top: 0; bottom: 0; right: 0; width: 55%; }
+    .sun {
+        position: absolute; right: 22%; bottom: 26%;
+        width: 72px; height: 72px; border-radius: 50%; background: #ffe3ae;
+        box-shadow: 0 0 0 12px rgba(255, 224, 173, 0.16);
+    }
+    .star {
+        position: absolute; left: 18%; top: 29%; width: 8px; height: 8px;
+        transform: rotate(45deg); border-radius: 2px; background: #ffecca;
+    }
+    .small { left: 40%; top: 16%; width: 5px; height: 5px; }
+    .dots {
+        position: absolute; left: 31%; top: 42%; width: 3px; height: 3px;
+        background: #ffedce; border-radius: 50%;
+        box-shadow: -68px -36px #ffedce, 48px -12px #fff2da, 182px -28px #ffedce;
+    }
+    .hill { position: absolute; border-radius: 50%; }
+    .far { width: 106%; height: 92%; right: -55%; bottom: -40%; background: #a066ad; }
+    .middle { width: 115%; height: 92%; left: 1%; bottom: -53%; background: #7153ab; }
+    .near { width: 140%; height: 105%; right: -72%; bottom: -60%; background: #493887; }
+    .front { width: 130%; height: 80%; right: -5%; bottom: -62%; background: #392d71; }
+    #date { font-size: 14px; color: #ede9ff; }
+    h1 { margin: 3px 0 13px; font-size: 34px; line-height: 1.2; }
+    .status { display: flex; align-items: center; font-size: 14px; }
+    .track { width: 96px; height: 6px; border-radius: 3px; background: #ffffff40; margin-right: 12px; }
+    #progress { height: 6px; border-radius: 3px; background: #ffde9e; }
+    section { padding: 24px 28px 0; }
+    button, input { margin: 0; font: inherit; }
+    button { cursor: pointer; border: 0; padding: 0; color: #726e89; background: transparent; }
+    button:hover { color: #5b42c1; }
+    button:disabled { cursor: default; color: #aaa8b8; }
+    form, nav, li, footer { display: flex; align-items: center; margin: 0; }
+    form div { position: relative; flex: 1; min-width: 0; }
+    #entry, .editor {
+        display: block; width: 100%; color: #29273e; background: #fbfbfe;
+        padding: 0 14px; height: 44px; border: 1px solid #dbd9e7; border-radius: 9px;
+    }
+    #hint { position: absolute; left: 15px; top: 11px; color: #827f98; pointer-events: none; }
+    form button {
+        color: white; background: #654bc6; margin-left: 10px; border-radius: 9px;
+        font-size: 15px; font-weight: 600; padding: 0 18px; height: 44px;
+    }
+    form button:hover { color: white; background: #5239b1; }
+    nav { margin-top: 12px; border-bottom: 1px solid #e9e7f1; }
+    nav button {
+        margin-right: 24px; padding: 12px 1px; border-bottom: 3px solid transparent;
+        font-size: 15px; font-weight: 600;
+    }
+    nav button.selected { color: #6242c7; border-bottom-color: #7255d5; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { min-height: 55px; padding: 7px 0; border-bottom: 1px solid #efedf5; }
+    li:last-child { border-bottom: none; }
+    input[type=checkbox] { width: 20px; height: 20px; margin: 0 14px 0 2px; color: #aaa6be; cursor: pointer; }
+    li.completed input[type=checkbox] { color: #7053cb; }
+    .title, .editor { flex: 1; min-width: 0; }
+    .title { overflow-wrap: anywhere; cursor: text; }
+    .editor { padding: 0 8px; height: 35px; }
+    .completed .title { color: #89859b; text-decoration: line-through; }
+    .delete { order: 1; width: 32px; height: 32px; font-size: 23px; color: #9995ab; border-radius: 7px; }
+    .delete:hover { color: #bc344f; background: #ffeff2; }
+    .hidden, ul.active li.completed, ul.completed li:not(.completed), #empty:empty, #error:empty { display: none; }
+    #empty { padding: 32px 0; color: #827e93; text-align: center; }
+    #error { padding: 10px 0; color: #af2d46; overflow-wrap: anywhere; }
+    footer {
+        padding: 16px 28px; border-top: 1px solid #e9e7f1; justify-content: space-between;
+        font-size: 13px; color: #807b96;
+    }
+    #clear { font-size: 14px; font-weight: 600; color: #6044bf; }
+    #clear:disabled { color: #aaa8b8; }
+    #clear:hover:not(:disabled) { text-decoration: underline; }
+    @media (max-width: 500px) {
+        body { padding: 10px; }
+        section { padding: 16px 14px 0; }
+        header, footer { padding: 16px; }
+        .sky { width: 38%; }
+        .track, .star, .dots, footer span { display: none; }
+        nav button { margin-right: 15px; }
+        form button { padding: 0 10px; }
+        #hint { font-size: 14px; }
+    }
+    @media (max-width: 310px) {
+        .sky, #hint { display: none; }
+        nav { justify-content: space-between; }
+        nav button { margin-right: 0; font-size: 13px; }
+    }
+</style>
+</head>
+<body>
+<main>
+    <header>
+        <div class="sky" aria-hidden="true">
+            <div class="sun"></div>
+            <div class="star"></div><div class="star small"></div><div class="dots"></div>
+            <div class="hill far"></div><div class="hill middle"></div>
+            <div class="hill near"></div><div class="hill front"></div>
+        </div>
+        <div id="date"></div>
+        <h1>My tasks</h1>
+        <div class="status"><div class="track"><div id="progress"></div></div><span id="count"></span></div>
+    </header>
+    <section>
+        <form>
+            <div><input id="entry" aria-label="New task"><label id="hint" for="entry">Add a new task</label></div>
+            <button type="submit">+ Add task</button>
+        </form>
+        <div id="error" role="alert"></div>
+        <nav>
+            <button value="all">All</button>
+            <button value="active">Active</button>
+            <button value="completed">Completed</button>
+        </nav>
+        <ul></ul>
+        <div id="empty"></div>
+    </section>
+    <footer><span>Double-click a task to edit</span><button id="clear">Clear completed</button></footer>
+</main>
+</body>
+</html>
