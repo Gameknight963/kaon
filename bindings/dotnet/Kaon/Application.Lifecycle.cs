@@ -59,6 +59,7 @@ public sealed partial class Application
                     if (kind == LifecycleEvent.Closed)
                     {
                         app._windows.Remove(window);
+                        window.Document.ReleaseTree();
                         window.RaiseClosed();
                         app.WindowClosed?.Invoke(new(window));
                     }

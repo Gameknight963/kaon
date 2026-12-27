@@ -266,13 +266,11 @@ unsafe extern "C" fn length(element: Element, output: *mut c_int) -> Status {
 
 #[unsafe(export_name = "KaonSelectElement_GetOption")]
 extern "C" fn option(element: Element, index: c_int) -> Element {
-    element
-        .read(|_, n| {
-            (Kind::of(n) == Kind::Select).then_some(())?;
-            let id = options(n).nth(index.try_into().ok()?)?;
-            Some(element.document.node(id))
-        })
-        .unwrap_or_default()
+    element.lookup(|_, n| {
+        (Kind::of(n) == Kind::Select).then_some(())?;
+        let id = options(n).nth(index.try_into().ok()?)?;
+        Some(id)
+    })
 }
 
 #[unsafe(export_name = "KaonSelectElement_GetSelectedIndex")]

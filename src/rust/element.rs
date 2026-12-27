@@ -7,8 +7,7 @@ impl Handle {
         self,
         lookup: impl FnOnce(&mut BaseDocument) -> Option<NodeId>,
     ) -> Element {
-        self.with_dom(|dom, _| lookup(dom))
-            .map(|id| self.node(id))
+        self.with_dom(|dom, state| Some(state.expose(self, lookup(dom)?)))
             .unwrap_or_default()
     }
 }
@@ -30,9 +29,9 @@ pub(super) unsafe extern "C" fn find(doc: Handle, name: *const c_char) -> Elemen
 
 #[unsafe(export_name = "KaonDocument_CreateTextNode")]
 unsafe extern "C" fn create_text(doc: Handle, value: *const c_char) -> Node {
-    doc.with_dom(|dom, _| {
+    doc.with_dom(|dom, state| {
         let value = unsafe { utf8(value).ok()? };
-        Some(doc.node(dom.mutate().create_text_node(value)))
+        Some(state.expose(doc, dom.mutate().create_text_node(value)))
     })
     .unwrap_or_default()
 }

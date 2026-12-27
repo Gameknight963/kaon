@@ -92,6 +92,8 @@ static int TestCleanup(KaonApplication app) {
     CHECK(KaonNode_Remove(child) == KaonOk && state.Releases == 1);
     CHECK(KaonNode_AppendChild(parent, child) == KaonOk);
     CHECK(KaonNode_SetText(parent, "new") == KaonOk);
+    CHECK(state.Releases == 1 && KaonNode_IsValid(child));
+    CHECK(KaonNode_Destroy(child) == KaonOk);
     CHECK(state.Releases == 2 && !state.ValidAtRelease);
     state.Node = parent;
     CHECK(KaonNode_AddEventListenerEx(parent, "edit", Record, &state, Release).Id);

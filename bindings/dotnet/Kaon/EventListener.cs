@@ -22,11 +22,13 @@ public sealed class EventListener : IDisposable
         _handler = handler;
         Subscription = subscription;
 
-        // Ownership passes to native code only on successful registration.
-        GCHandle<EventListener> root = new(this);
+        // The managed tree owns subscriptions. A native strong handle would
+        // keep a detached subtree alive through its own event handlers.
+        GCHandle root = GCHandle.Alloc(this, GCHandleType.Weak);
         try
         {
-            void* user = GCHandle<EventListener>.ToIntPtr(root).ToPointer();
+            owner.Remember(this);
+            void* user = GCHandle.ToIntPtr(root).ToPointer();
             fixed (byte* name = Utf8.Encode(type, stackalloc byte[Utf8.BufferSize]))
                 _handle = capture
                     ? Native.KaonNode_AddCaptureEventListenerEx(owner.Handle, name, &Receive, user, &Release)
@@ -36,7 +38,8 @@ public sealed class EventListener : IDisposable
         }
         catch
         {
-            root.Dispose();
+            owner.Forget(this);
+            root.Free();
             throw;
         }
     }
@@ -57,8 +60,7 @@ public sealed class EventListener : IDisposable
 
     private void Detach()
     {
-        if (Subscription != null)
-            _owner?.Forget(this);
+        _owner?.Forget(this);
         Subscription = null;
         _handler = null;
         _owner = null;
@@ -67,16 +69,16 @@ public sealed class EventListener : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void Release(void* user)
     {
-        GCHandle<EventListener> root = GCHandle<EventListener>.FromIntPtr(new(user));
-        root.Target!.Detach();
-        root.Dispose();
+        GCHandle root = GCHandle.FromIntPtr(new(user));
+        (root.Target as EventListener)?.Detach();
+        root.Free();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void Receive(KaonEvent* native, void* user)
     {
-        EventListener listener = GCHandle<EventListener>.FromIntPtr(new(user)).Target!;
-        Node owner = listener._owner!;
+        if (GCHandle.FromIntPtr(new(user)).Target is not EventListener listener || listener._owner is not Node owner)
+            return;
         try
         {
             Event e = Event.Snapshot(native, owner, listener.Type);
@@ -101,21 +103,29 @@ public partial class Node
 {
     private List<EventListener>? _subscriptions;
 
-    /// <summary>Registers a listener until disposed or the native node is destroyed.</summary>
+    /// <summary>Registers a listener while this subtree is reachable or until explicitly disposed.</summary>
     public EventListener AddEventListener(string type, Action<Event> handler, bool capture = false) =>
         new(this, type, handler, capture);
 
     /// <summary>Dispatches synchronously. Returns false if a listener canceled the event.</summary>
-    public bool DispatchEvent(string type, object? data = null, bool bubbles = false, bool cancelable = false) =>
-        OwnerDocument.Application.Dispatch(this, type, data, bubbles, cancelable);
+    public bool DispatchEvent(string type, object? data = null, bool bubbles = false, bool cancelable = false)
+    {
+        try
+        {
+            return OwnerDocument.Application.Dispatch(this, type, data, bubbles, cancelable);
+        }
+        finally
+        {
+            GC.KeepAlive(this);
+        }
+    }
 
     private void Subscribe<T>(string type, Action<T>? handler) where T : Event
     {
         if (handler == null)
             return;
 
-        EventListener listener = new(this, type, (Event e) => handler((T)e), false, handler);
-        (_subscriptions ??= new()).Add(listener);
+        _ = new EventListener(this, type, (Event e) => handler((T)e), false, handler);
     }
 
     private void Unsubscribe<T>(string type, Action<T>? handler) where T : Event
@@ -136,5 +146,6 @@ public partial class Node
         }
     }
 
+    internal void Remember(EventListener listener) => (_subscriptions ??= new()).Add(listener);
     internal void Forget(EventListener listener) => _subscriptions?.Remove(listener);
 }

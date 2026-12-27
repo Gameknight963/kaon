@@ -36,6 +36,9 @@ struct Listener {
 pub(super) struct DocumentState {
     pub(super) controls: forms::Controls,
     nodes: HashMap<NodeId, Vec<Rc<Listener>>>,
+    // Only handles returned over the ABI can escape a replacement. This keeps
+    // repeated text updates from accumulating anonymous old text nodes.
+    exposed: RefCell<HashSet<NodeId>>,
     // Node::edit releases these after dropping the registry and DOM borrows.
     pub(super) removed: Vec<Rc<Cleanup>>,
     // Blitz runs default actions after listeners, indexing the original target.
@@ -46,7 +49,26 @@ pub(super) struct DocumentState {
 }
 
 impl DocumentState {
+    pub fn expose(&self, document: Handle, id: NodeId) -> Node {
+        self.exposed.borrow_mut().insert(id);
+        document.node(id)
+    }
+
+    pub fn detach_children(&mut self, dom: &mut BaseDocument, parent: NodeId) {
+        let children = dom.mutate().child_ids(parent);
+        for child in children {
+            let exposed = blitz_dom::traversal::TreeTraverser::new_with_root(dom, child)
+                .any(|id| self.exposed.get_mut().contains(&id));
+            if exposed {
+                dom.mutate().remove_node(child);
+            } else {
+                self.destroy(dom, child);
+            }
+        }
+    }
+
     fn forget(&mut self, id: NodeId) {
+        self.exposed.get_mut().remove(&id);
         self.controls.forget(id);
         if let Some(entries) = self.nodes.remove(&id) {
             self.removed
@@ -285,7 +307,9 @@ fn dispatch(
             return None;
         }
         let listeners = &app.document(document).ok()?.state;
-        plan(listeners, chain, name, native, init.bubbles != 0)
+        let steps = plan(listeners, chain, name, native, init.bubbles != 0)?;
+        listeners.expose(document, chain[0]);
+        Some(steps)
     }) else {
         return false;
     };
@@ -384,7 +408,7 @@ impl EventHandler for Native {
         );
         let Some(document) = APP.with_borrow_mut(|app| {
             let window = app.windows.get_mut(&self.0)?;
-            if !window.state.live(event.target) {
+            if window.dom.borrow().id() != doc.inner().id() || !window.state.live(event.target) {
                 state.prevent_default();
                 return None;
             }
@@ -416,7 +440,13 @@ impl EventHandler for Native {
         };
         let prevented = dispatch(document, chain, event.name(), init, Some(&event.data));
         let cancel = APP.with_borrow_mut(|app| {
-            let document = &mut app.windows.get_mut(&self.0).unwrap().state;
+            let Some(window) = app.windows.get_mut(&self.0) else {
+                return true;
+            };
+            if window.document != document {
+                return true;
+            }
+            let document = &mut window.state;
             document.active = None;
             let canceled = prevented || !document.live(event.target) || state.is_cancelled();
             if control_event {

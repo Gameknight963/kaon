@@ -109,6 +109,7 @@ public sealed class TextAreaElement : TextControlElement
             OwnerDocument.Application.CheckThread();
             fixed (byte* bytes = Utf8.Encode(value, stackalloc byte[Utf8.BufferSize]))
                 Native.KaonTextAreaElement_SetDefaultValue(Handle, bytes).Check();
+            DetachChildren();
         }
     }
 }

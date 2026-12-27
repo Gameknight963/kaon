@@ -134,7 +134,8 @@ fn click_can_replace_its_target_and_close_invalidates_handles() {
     };
     assert_ne!(listener.id, 0);
     click(&mut page, span);
-    assert_eq!(valid(span), 0);
+    assert_eq!(valid(span), 1);
+    assert_eq!(parent(span).document.id, 0);
     assert_eq!(
         page.dom
             .borrow()

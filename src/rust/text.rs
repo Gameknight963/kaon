@@ -47,10 +47,7 @@ pub(super) fn replace_children(
     state: &mut DocumentState,
     text: &str,
 ) {
-    let children = dom.mutate().child_ids(id);
-    for child in children {
-        state.destroy(dom, child);
-    }
+    state.detach_children(dom, id);
     if !text.is_empty() {
         let mut edit = dom.mutate();
         let child = edit.create_text_node(text);

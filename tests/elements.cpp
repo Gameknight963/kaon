@@ -62,7 +62,8 @@ int main() {
     CHECK(KaonNode_GetText(text, buf, sizeof buf) == 3 && std::strcmp(buf, "cha") == 0);
     CHECK(KaonNode_GetText(button, buf, sizeof buf) == 3 && std::strcmp(buf, "cha") == 0);
     CHECK(KaonNode_SetText(button, "reset") == KaonOk);
-    CHECK(KaonNode_GetType(text) == KaonNodeType_Invalid);
+    CHECK(KaonNode_GetType(text) == KaonNodeType_Text);
+    CHECK(!KaonNode_GetParent(text).Id);
     CHECK(KaonNode_Destroy(button) == KaonOk);
     CHECK(KaonElement_RemoveAttribute(button, "id") == KaonInvalidHandle);
     CHECK(!KaonNode_IsValid(KaonNode_AsElement(button)));

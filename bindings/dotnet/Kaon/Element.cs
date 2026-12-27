@@ -1,6 +1,6 @@
 namespace Kaon;
 
-public class Element : Node
+public partial class Element : Node
 {
     private ClassList? _classList;
 

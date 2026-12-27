@@ -24,7 +24,11 @@ public partial class Node
         }
     }
 
-    internal void CheckAlive() => ObjectDisposedException.ThrowIf(!IsValid, this);
+    internal void CheckAlive()
+    {
+        ObjectDisposedException.ThrowIf(!IsValid, this);
+        OwnerDocument.SweepDetached();
+    }
 
     public Node? Parent
     {
@@ -49,23 +53,18 @@ public partial class Node
             Span<byte> bytes = Utf8.Encode(value, stackalloc byte[Utf8.BufferSize]);
             fixed (byte* text = bytes)
                 Native.KaonNode_SetTextN(Handle, text, (nuint)(bytes.Length - 1)).Check();
+            DetachChildren();
         }
     }
 
-    public void AppendChild(Node child)
-    {
-        ArgumentNullException.ThrowIfNull(child);
-        OwnerDocument.Application.CheckThread();
-        if (child.OwnerDocument != OwnerDocument)
-            throw new ArgumentException("The child belongs to another document.", nameof(child));
-        Native.KaonNode_AppendChild(Handle, child.Handle).Check();
-    }
+    public Node AppendChild(Node child) => InsertBefore(child, null);
 
     /// <summary>Detaches this subtree. Its nodes and listeners remain valid.</summary>
     public void Remove()
     {
         OwnerDocument.Application.CheckThread();
         Native.KaonNode_Remove(Handle).Check();
+        AttachTo(null);
     }
 
     /// <summary>Destroys this node, its descendants and their event registrations.</summary>
@@ -73,6 +72,7 @@ public partial class Node
     {
         OwnerDocument.Application.CheckThread();
         Native.KaonNode_Destroy(Handle).Check();
+        Unlink();
     }
 }
 

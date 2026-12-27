@@ -122,6 +122,7 @@ public sealed partial class Application : IDisposable
         _current = null;
         foreach (Window window in _windows)
         {
+            window.Document.ReleaseTree();
             window.EndDialog();
         }
         _windows.Clear();

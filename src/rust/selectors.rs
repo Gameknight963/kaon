@@ -11,15 +11,13 @@ unsafe extern "C" fn query(doc: Handle, selector: *const c_char) -> Element {
 
 #[unsafe(export_name = "KaonElement_QuerySelector")]
 unsafe extern "C" fn query_in(element: Element, selector: *const c_char) -> Element {
-    element
-        .read(|dom, n| {
-            n.element_data()?;
-            let id = dom
-                .query_selector_in(n.id, unsafe { utf8(selector).ok()? })
-                .ok()??;
-            Some(element.document.node(id))
-        })
-        .unwrap_or_default()
+    element.lookup(|dom, n| {
+        n.element_data()?;
+        let id = dom
+            .query_selector_in(n.id, unsafe { utf8(selector).ok()? })
+            .ok()??;
+        Some(id)
+    })
 }
 
 #[unsafe(export_name = "KaonElement_Matches")]
@@ -35,12 +33,10 @@ unsafe extern "C" fn matches(element: Element, selector: *const c_char) -> c_int
 
 #[unsafe(export_name = "KaonElement_Closest")]
 unsafe extern "C" fn closest(element: Element, selector: *const c_char) -> Element {
-    element
-        .read(|dom, n| {
-            let id = dom.closest(n.id, unsafe { utf8(selector).ok()? }).ok()??;
-            Some(element.document.node(id))
-        })
-        .unwrap_or_default()
+    element.lookup(|dom, n| {
+        let id = dom.closest(n.id, unsafe { utf8(selector).ok()? }).ok()??;
+        Some(id)
+    })
 }
 
 // Keep the result in Blitz's small vector until the destination is known.
@@ -67,7 +63,7 @@ unsafe fn query_all(
                 .unwrap_or_default();
             let (buffer, capacity) = destination(matches.len())?;
             for (i, &id) in matches.iter().take(capacity).enumerate() {
-                unsafe { buffer.add(i).write(document.node(id)) };
+                unsafe { buffer.add(i).write(state.expose(document, id)) };
             }
             Some(matches.len())
         })

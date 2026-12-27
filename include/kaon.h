@@ -180,6 +180,35 @@ KaonNodeType KaonNode_GetType(KaonNode node);
 KaonElement KaonNode_AsElement(KaonNode node);
 /* The document element and detached nodes have no parent node. */
 KaonNode KaonNode_GetParent(KaonNode node);
+/* The live tree exposes elements and text. Indexes are zero-based. */
+size_t KaonNode_GetChildNodeCount(KaonNode node);
+KaonNode KaonNode_GetChildNode(KaonNode node, size_t index);
+size_t KaonElement_GetChildElementCount(KaonElement element);
+KaonElement KaonElement_GetChild(KaonElement element, size_t index);
+KaonNode KaonNode_GetFirstChild(KaonNode node);
+KaonNode KaonNode_GetLastChild(KaonNode node);
+KaonElement KaonElement_GetFirstElementChild(KaonElement element);
+KaonElement KaonElement_GetLastElementChild(KaonElement element);
+KaonNode KaonNode_GetNextSibling(KaonNode node);
+KaonNode KaonNode_GetPreviousSibling(KaonNode node);
+KaonElement KaonNode_GetNextElementSibling(KaonNode node);
+KaonElement KaonNode_GetPreviousElementSibling(KaonNode node);
+int KaonNode_IsConnected(KaonNode node);
+int KaonNode_Contains(KaonNode node, KaonNode other);
+KaonNode KaonNode_CloneNode(KaonNode node, int deep);
+/* InsertBefore with a zero reference appends. Replacement detaches prior
+ * children. Their handles and listeners survive until explicitly destroyed
+ * or the containing document is released. Clones exclude listeners. */
+KaonResult KaonNode_InsertBefore(KaonNode parent, KaonNode child, KaonNode reference);
+KaonResult KaonNode_ReplaceChild(KaonNode parent, KaonNode child, KaonNode oldChild);
+KaonResult KaonNode_RemoveChild(KaonNode parent, KaonNode child);
+KaonResult KaonNode_ReplaceChildren(KaonNode parent, const KaonNode *children, size_t count);
+size_t KaonElement_GetInnerHtml(KaonElement element, char *buffer, size_t capacity);
+size_t KaonElement_GetOuterHtml(KaonElement element, char *buffer, size_t capacity);
+KaonResult KaonElement_SetInnerHtml(KaonElement element, const char *html);
+char *KaonElement_GetInnerHtmlAlloc(KaonElement element);
+char *KaonElement_GetOuterHtmlAlloc(KaonElement element);
+
 /* Setters update text nodes in place or replace an element's children.
  * SetTextN reads exactly length bytes without a terminator.
  * Embedded NULs and invalid UTF-8 are

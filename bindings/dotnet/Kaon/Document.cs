@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Kaon;
 
-public sealed class Document
+public sealed partial class Document
 {
     private readonly DocumentHandle _handle;
     private readonly Dictionary<ulong, WeakReference<Node>> _nodes = new();
@@ -143,12 +143,35 @@ public sealed class Document
                 ?? throw new InvalidOperationException("Could not create text node.");
     }
 
-    internal void CheckAlive() => ObjectDisposedException.ThrowIf(Window.IsClosed, this);
+    internal void CheckAlive()
+    {
+        ObjectDisposedException.ThrowIf(Window.IsClosed || Window.Document != this, this);
+        SweepDetached();
+    }
 
     // Blitz versioned IDs are unique within this document. Reuse a live wrapper
     // without keeping every node ever visited alive for the whole window.
     internal Node? Resolve(NodeHandle handle)
     {
+        Node? node = ResolveOne(handle, out bool created);
+        Node? current = node;
+        // Walk iteratively so deep markup cannot overflow the managed stack.
+        while (created && current != null)
+        {
+            NodeHandle parentHandle = Native.KaonNode_GetParent(current.Handle);
+            Node? parent = ResolveOne(parentHandle, out created);
+            if (parent == null && Native.KaonNode_IsConnected(current.Handle) != 0)
+                _root = current;
+            else
+                current.AttachTo(parent);
+            current = parent;
+        }
+        return node;
+    }
+
+    private Node? ResolveOne(NodeHandle handle, out bool created)
+    {
+        created = false;
         if (handle.Id == 0)
             return null;
         if (handle.Document != _handle)
@@ -182,6 +205,7 @@ public sealed class Document
                     _nodes.Remove(entry.Key);
             _nextSweep = Math.Max(128, _nodes.Count * 2);
         }
+        created = true;
         _nodes[handle.Id] = new(node);
         return node;
     }

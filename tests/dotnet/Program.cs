@@ -61,6 +61,7 @@ internal static partial class Program
         using Window window = new(app, "Kaon 🪟", "<!doctype html><main id='root'></main>");
         Document document = window.Document;
 
+        Tree(document);
         Dom(document);
         Forms(app);
         Selectors(app);
@@ -132,7 +133,8 @@ internal static partial class Program
         Check(label.Parent == null && text.IsValid && text.Parent == label);
         root.AppendChild(label);
         label.TextContent = "replacement";
-        Check(!text.IsValid && root.TextContent == "replacement");
+        Check(text.IsValid && text.Parent == null && root.TextContent == "replacement");
+        text.Destroy();
         Throws<ObjectDisposedException>(() => text.TextContent = "");
         label.Destroy();
         Check(!label.IsValid);
@@ -313,6 +315,9 @@ internal static partial class Program
         Check(child.TextContent == "pong");
         parent.AppendChild(child);
         parent.TextContent = "new children";
+        GC.Collect();
+        Check(listenerRef.IsAlive && state.IsAlive && child.Parent == null);
+        child.Destroy();
         GC.Collect();
         Check(!listenerRef.IsAlive && !state.IsAlive);
 

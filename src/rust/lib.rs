@@ -207,7 +207,14 @@ unsafe extern "C" fn create_window(
                 return Handle::default();
             };
             let settings = window::Settings::new(title);
-            let mut dom = HtmlDocument::from_html(html, Default::default()).into_inner();
+            let mut dom = HtmlDocument::from_html(
+                html,
+                blitz_dom::DocumentConfig {
+                    html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
+                    ..Default::default()
+                },
+            )
+            .into_inner();
             let mut state = DocumentState::default();
             state.controls.initialize(&mut dom);
             dom.set_viewport(settings.viewport());
@@ -330,11 +337,10 @@ extern "C" fn as_element(node: Node) -> Element {
 
 #[unsafe(export_name = "KaonNode_GetParent")]
 extern "C" fn parent(node: Node) -> Node {
-    node.read(|dom, n| {
+    node.lookup(|dom, n| {
         let parent = dom.get_node(n.parent?)?;
-        parent.is_element().then(|| node.document.node(parent.id))
+        parent.is_element().then_some(parent.id)
     })
-    .unwrap_or_default()
 }
 
 #[unsafe(export_name = "KaonNode_Remove")]
@@ -365,26 +371,7 @@ extern "C" fn destroy_node(node: Node) -> Status {
 
 #[unsafe(export_name = "KaonNode_AppendChild")]
 extern "C" fn append(parent: Node, child: Node) -> Status {
-    parent.edit(|dom, id, state| {
-        if parent.document != child.document {
-            return Err(Status::InvalidArgument);
-        }
-        let child = child.resolve(dom, state)?;
-        if !dom.get_node(id).unwrap().is_element() {
-            return Err(Status::InvalidNodeType);
-        }
-        if dom.root_element().id == child || dom.node_chain(id).contains(&child) {
-            return Err(Status::InvalidArgument);
-        }
-        let previous = dom.get_node(child).unwrap().parent;
-        dom.mutate().append_children(id, &[child]);
-        if previous != Some(id) {
-            state.controls.children_changed(dom, previous);
-        }
-        state.controls.children_changed(dom, Some(id));
-        forms::inserted(dom, child);
-        Ok(())
-    })
+    tree::insert(parent, child, None, false)
 }
 mod class_list;
 mod desktop;
@@ -396,4 +383,5 @@ mod page;
 mod post;
 mod selectors;
 mod text;
+mod tree;
 mod window;

@@ -105,16 +105,14 @@ fn owner(dom: &BaseDocument, id: NodeId) -> Option<NodeId> {
 
 #[unsafe(export_name = "KaonFormControl_GetForm")]
 extern "C" fn form(element: Element) -> Element {
-    element
-        .read(|dom, n| {
-            let id = if Kind::of(n) == Kind::Option {
-                options::select(dom, n.id)?
-            } else {
-                is_control(n).then_some(n.id)?
-            };
-            Some(element.document.node(owner(dom, id)?))
-        })
-        .unwrap_or_default()
+    element.lookup(|dom, n| {
+        let id = if Kind::of(n) == Kind::Option {
+            options::select(dom, n.id)?
+        } else {
+            is_control(n).then_some(n.id)?
+        };
+        owner(dom, id)
+    })
 }
 
 // Blitz owns the live control state. Track which controls no longer follow
