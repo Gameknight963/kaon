@@ -1,6 +1,10 @@
 use super::*;
 #[cfg(test)]
 use crate::element::find;
+use winit_core::application::ApplicationHandler;
+use winit_core::event::WindowEvent;
+use winit_core::event_loop::ActiveEventLoop;
+use winit_core::window::WindowId;
 
 struct Page {
     window: Handle,
@@ -9,7 +13,14 @@ struct Page {
 
 impl Drop for Page {
     fn drop(&mut self) {
-        drop(APP.with_borrow_mut(|app| app.windows.remove(&self.window)));
+        let window = APP.with_borrow_mut(|app| {
+            let window = app.windows.remove(&self.window);
+            if app.windows.is_empty() && app.phase == Phase::Running {
+                post::stop(app.id);
+            }
+            window
+        });
+        drop(window);
     }
 }
 
@@ -174,6 +185,53 @@ impl Document for Page {
     }
 }
 
+struct Shell {
+    id: Handle,
+    blitz: BlitzApplication<VelloWindowRenderer>,
+}
+
+impl ApplicationHandler for Shell {
+    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.blitz.can_create_surfaces(event_loop);
+        // Pre-Run callbacks can call Quit once Blitz has attached the windows.
+        post::connect(self.id, &self.blitz.proxy);
+    }
+
+    fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.blitz.proxy_wake_up(event_loop);
+        if !event_loop.exiting() && !self.blitz.windows.is_empty() {
+            post::dispatch(self.id);
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.blitz.window_event(event_loop, id, event);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.blitz.about_to_wait(event_loop);
+    }
+
+    fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.blitz.destroy_surfaces(event_loop);
+    }
+
+    fn resumed(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.blitz.resumed(event_loop);
+    }
+
+    fn suspended(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.blitz.suspended(event_loop);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn macos_handler(
+        &mut self,
+    ) -> Option<&mut dyn winit_core::application::macos::ApplicationHandlerExtMacOS> {
+        self.blitz.macos_handler()
+    }
+}
+
 #[unsafe(export_name = "KaonApplication_Run")]
 extern "C" fn run(id: Handle) -> Status {
     status(|| {
@@ -200,12 +258,13 @@ extern "C" fn run(id: Handle) -> Status {
                     WindowAttributes::default().with_title(title),
                 ));
             }
-            event_loop.run_app(Box::new(app)).ok()
+            event_loop.run_app(Box::new(Shell { id, blitz: app })).ok()
         });
         let remaining = APP.with_borrow_mut(|app| {
             app.phase = Phase::Finished;
             std::mem::take(&mut app.windows)
         });
+        post::finish(id);
         drop(remaining);
         result.ok_or(Status::Error)
     })

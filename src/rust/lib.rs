@@ -98,6 +98,15 @@ thread_local! {
     static APP: RefCell<Application> = RefCell::default();
 }
 
+impl Drop for Application {
+    fn drop(&mut self) {
+        // A UI thread can exit without explicitly destroying its application.
+        if self.id.id != 0 {
+            post::unregister(self.id);
+        }
+    }
+}
+
 impl Application {
     fn validate(&self, id: Handle) -> Outcome<()> {
         if id.id == 0 || self.id != id {
@@ -130,6 +139,7 @@ extern "C" fn create() -> Handle {
                 return Handle::default();
             }
             app.id = Handle::new();
+            post::register(app.id);
             app.id
         })
     })
@@ -145,6 +155,7 @@ extern "C" fn quit(id: Handle) -> Status {
                 Phase::Ready | Phase::Finished => return Err(Status::InvalidState),
                 Phase::Running => {}
             }
+            post::stop(id);
             // Blitz queues CloseWindow and exits when it processes the last one.
             // Page::drop releases the handles after dispatch has unwound.
             for window in app.windows.values() {
@@ -160,12 +171,14 @@ extern "C" fn quit(id: Handle) -> Status {
 extern "C" fn destroy_app(id: Handle) -> Status {
     status(|| {
         // Destructors can call Kaon. Release ownership before invoking them.
-        APP.with_borrow_mut(|app| {
+        let windows = APP.with_borrow_mut(|app| {
             app.check_idle(id)?;
             app.id = Handle::default();
             Ok(std::mem::take(&mut app.windows))
-        })
-        .map(drop)
+        })?;
+        post::unregister(id);
+        drop(windows);
+        Ok(())
     })
 }
 
@@ -361,4 +374,5 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
 mod element;
 mod events;
 mod page;
+mod post;
 mod text;

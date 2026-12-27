@@ -6,9 +6,26 @@
     return 1; \
 } } while (0)
 
+struct PostedWork {
+    int Calls, Releases;
+};
+
+static void Invoke(void *user) {
+    ++static_cast<PostedWork *>(user)->Calls;
+}
+
+static void Release(void *user) {
+    ++static_cast<PostedWork *>(user)->Releases;
+}
+
 int main() {
     const char *html = "<div id='parent'><button id='child'><span id='label'>0</span></button></div>";
     auto app = KaonApplication_Create();
+    PostedWork work = {};
+    CHECK(KaonApplication_PostEx(app, nullptr, &work, Release) == KaonInvalidArgument);
+    CHECK(KaonApplication_Post(app, Invoke, &work) == KaonOk);
+    CHECK(KaonApplication_PostEx(app, Invoke, &work, Release) == KaonOk);
+    CHECK(!work.Calls && !work.Releases);
     CHECK(KaonApplication_Quit(app) == KaonInvalidState);
     auto first = KaonWindow_Create(app, "First", html);
     auto second = KaonWindow_Create(app, "Second", html);
@@ -39,8 +56,11 @@ int main() {
     CHECK(KaonWindow_Destroy(first) == KaonInvalidHandle);
     CHECK(KaonNode_IsValid(sibling));
     CHECK(KaonApplication_Destroy(app) == KaonOk);
+    CHECK(!work.Calls && work.Releases == 1);
     CHECK(KaonApplication_Quit(app) == KaonInvalidHandle);
     auto next = KaonApplication_Create();
+    CHECK(KaonApplication_PostEx(app, Invoke, &work, Release) == KaonInvalidHandle);
+    CHECK(!work.Calls && work.Releases == 1);
     auto replacement = KaonWindow_Create(next, "Replacement", html);
     CHECK(KaonWindow_GetDocument(replacement).Id != 0);
     CHECK(KaonApplication_Destroy(app) == KaonInvalidHandle);

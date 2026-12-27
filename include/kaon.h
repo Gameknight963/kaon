@@ -8,9 +8,9 @@
 extern "C" {
 #endif
 
-/* Call on the main thread. Handles are opaque, copyable values. Zero means
- * creation or lookup failed. Strings are UTF-8 and NUL-terminated unless
- * an explicit byte length is supplied. */
+/* Call on the main thread unless otherwise noted. Handles are opaque,
+ * copyable values. Zero means creation or lookup failed. Strings are UTF-8
+ * and NUL-terminated unless an explicit byte length is supplied. */
 typedef struct KaonApplication { uint64_t Id; } KaonApplication;
 typedef struct KaonWindow { uint64_t Id; } KaonWindow;
 typedef struct KaonDocument { uint64_t Id; } KaonDocument;
@@ -34,11 +34,22 @@ typedef enum KaonResult {
     KaonDefaultPrevented
 } KaonResult;
 
+typedef void (*KaonPostFn)(void *user);
+typedef void (*KaonDestroyFn)(void *user);
+
 /* One application per UI thread. Run once per process. Run opens all its
  * windows and blocks until the last closes. Destroy the application after
  * Run or before starting it to release all remaining windows and documents. */
 KaonApplication KaonApplication_Create(void);
 KaonResult KaonApplication_Run(KaonApplication app);
+/* Thread-safe. Queue a callback on the UI thread, in submission order, never
+ * inline. Posts before Run wait for window creation. Once shutdown begins,
+ * new posts return KaonInvalidState and pending callbacks are discarded.
+ * On success, keep user valid for the UI thread. PostEx calls destroy(user),
+ * if supplied, exactly once on that thread after execution or cancellation.
+ * On failure neither callback runs. Never throw across the ABI. */
+KaonResult KaonApplication_Post(KaonApplication app, KaonPostFn callback, void *user);
+KaonResult KaonApplication_PostEx(KaonApplication app, KaonPostFn callback, void *user, KaonDestroyFn destroy);
 /* Request that all windows close after the current callback returns.
  * Repeated requests during Run are harmless. Outside Run this returns
  * KaonInvalidState. Run returns KaonOk on normal shutdown; the caller
@@ -194,7 +205,6 @@ typedef struct KaonEventInit {
  * Each registration returns a distinct handle, or zero on failure. Listeners
  * added during dispatch start on the next event. Removal takes effect immediately. */
 typedef void (*KaonEventFn)(KaonEvent *event, void *user);
-typedef void (*KaonDestroyFn)(void *user);
 KaonListener KaonNode_AddEventListener(KaonNode node, const char *type, KaonEventFn callback, void *user);
 KaonListener KaonNode_AddCaptureEventListener(KaonNode node, const char *type, KaonEventFn callback, void *user);
 /* After successful registration, Kaon calls destroy(user), if supplied, once
