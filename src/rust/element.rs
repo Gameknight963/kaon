@@ -120,10 +120,14 @@ impl Node {
                 return Err(Status::InvalidNodeType);
             }
             let local = attribute_name(node, name?).ok_or(Status::InvalidArgument)?;
+            let is_style = &*local == "style";
             let name = QualName::new(None, ns!(), local);
             state
                 .controls
                 .change_attribute(dom, id, name, value.transpose()?);
+            if is_style {
+                styles::inline_region(dom, id);
+            }
             Ok(())
         })
     }

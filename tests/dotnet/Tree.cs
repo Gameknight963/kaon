@@ -47,6 +47,11 @@ internal static partial class Program
         Check(style.PaddingLeft == CssLength.Px(5));
         Check(style.CssText.Contains("!important"));
         Check(style.RemoveProperty("width") == "120.5px" && style.Width == "");
+        style.CssText = "app-region: drag; color: red";
+        Check(style.AppRegion.ToString().Trim() == "drag" && section.GetComputedStyle("app-region").Trim() == "drag");
+        style.AppRegion = CssAppRegion.NoDrag;
+        Check(section.GetComputedStyle("app-region").Trim() == "no-drag");
+        Check(section.GetAttribute("style")!.Contains("app-region") && !style.CssText.Contains("--kaon"));
         section.RemoveAttribute("style");
         Check(style.CssText == "");
         section.InnerHtml = "prefix<span id='s'>a &amp; b</span>tail<b>end</b>";

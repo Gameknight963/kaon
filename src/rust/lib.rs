@@ -218,6 +218,8 @@ unsafe extern "C" fn create_window(
             let mut state = DocumentState::default();
             state.controls.initialize(&mut dom);
             dom.set_viewport(settings.viewport());
+            let root = dom.root_element().id;
+            styles::initialize(&mut dom, root);
             let id = Handle::new();
             app.windows.insert(
                 id,

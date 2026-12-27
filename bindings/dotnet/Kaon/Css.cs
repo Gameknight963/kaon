@@ -32,6 +32,15 @@ public readonly record struct CssPosition(string Value)
     public static CssPosition Sticky => new("sticky");
 }
 
+public readonly record struct CssAppRegion(string Value)
+{
+    public static implicit operator CssAppRegion(string value) => new(value);
+    public override string ToString() => Value ?? "";
+
+    public static CssAppRegion Drag => new("drag");
+    public static CssAppRegion NoDrag => new("no-drag");
+}
+
 public readonly record struct CssOverflow(string Value)
 {
     public static implicit operator CssOverflow(string value) => new(value);

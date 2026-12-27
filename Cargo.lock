@@ -1273,11 +1273,13 @@ dependencies = [
  "blitz-shell",
  "blitz-traits",
  "cc",
+ "cssparser",
  "dpi",
  "image",
  "keyboard-types",
  "peniko",
  "raw-window-handle",
+ "stylo",
  "stylo_dom",
  "winit-core",
 ]

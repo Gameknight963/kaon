@@ -321,6 +321,7 @@ extern "C" fn clone_node(node: Node, deep: c_int) -> Node {
                     }
                 }
             }
+            styles::initialize(dom, root);
             Some(state.expose(node.document, root))
         })
         .unwrap_or_default()
@@ -362,6 +363,7 @@ unsafe extern "C" fn set_html(node: Node, html: *const c_char) -> Status {
         }
         state.detach_children(dom, id);
         dom.mutate().set_inner_html(id, html);
+        styles::initialize(dom, id);
         state.controls.children_changed(dom, Some(id));
         forms::inserted(dom, id);
         Ok(())

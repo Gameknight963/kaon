@@ -61,6 +61,7 @@ public sealed class StyleDeclaration
 
     public CssDisplay Display { get => this["display"]; set => this["display"] = value.ToString(); }
     public CssPosition Position { get => this["position"]; set => this["position"] = value.ToString(); }
+    public CssAppRegion AppRegion { get => this["app-region"]; set => this["app-region"] = value.ToString(); }
     public CssOverflow Overflow { get => this["overflow"]; set => this["overflow"] = value.ToString(); }
     public CssOverflow OverflowX { get => this["overflow-x"]; set => this["overflow-x"] = value.ToString(); }
     public CssOverflow OverflowY { get => this["overflow-y"]; set => this["overflow-y"] = value.ToString(); }

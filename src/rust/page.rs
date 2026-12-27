@@ -2,7 +2,7 @@ use super::*;
 #[cfg(test)]
 use crate::element::find;
 use winit_core::application::ApplicationHandler;
-use winit_core::event::WindowEvent;
+use winit_core::event::{ButtonSource, ElementState, MouseButton, WindowEvent};
 use winit_core::event_loop::ActiveEventLoop;
 use winit_core::window::WindowId;
 
@@ -275,6 +275,21 @@ impl ApplicationHandler for Shell {
             )
         {
             return;
+        }
+        if let WindowEvent::PointerButton {
+            state: ElementState::Pressed,
+            button: ButtonSource::Mouse(MouseButton::Left),
+            position,
+            primary: true,
+            ..
+        } = &event
+            && let Some(view) = self.blitz.windows.get(&id)
+        {
+            let point = view.pointer_coords(*position);
+            let drag = styles::drag_region(&view.doc.inner(), point.client_x, point.client_y);
+            if drag && view.window.drag_window().is_ok() {
+                return;
+            }
         }
         if matches!(event, WindowEvent::CloseRequested) {
             lifecycle::close(key);

@@ -31,6 +31,9 @@ fn replace_text(node: Node, text: Outcome<&str>) -> Status {
         let text = text?;
         if dom.get_node(id).unwrap().is_text_node() {
             dom.mutate().set_node_text(id, text);
+            if let Some(parent) = dom.get_node(id).unwrap().parent {
+                styles::sheet_region(dom, parent);
+            }
             state
                 .controls
                 .children_changed(dom, dom.get_node(id).unwrap().parent);
@@ -54,6 +57,7 @@ pub(super) fn replace_children(
         edit.append_children(id, &[child]);
     }
     state.controls.children_changed(dom, Some(id));
+    styles::sheet_region(dom, id);
 }
 
 // Borrow the common single-string cases and let Blitz join mixed content.
