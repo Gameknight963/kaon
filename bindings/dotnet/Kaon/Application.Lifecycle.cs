@@ -55,6 +55,7 @@ public sealed partial class Application
                     Window window = app._windows.First((Window item) => item.Handle == handle);
                     if (kind == LifecycleEvent.Closing)
                         return window.RaiseClosing() ? 1 : 0;
+                    window.EndDialog();
                     if (kind == LifecycleEvent.Closed)
                     {
                         app._windows.Remove(window);

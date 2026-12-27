@@ -33,5 +33,17 @@ internal static unsafe partial class Native
 
     [LibraryImport(Library)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonWindow_ShowDialog(WindowHandle window, WindowHandle owner);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int KaonWindow_IsVisible(WindowHandle window);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial WindowHandle KaonWindow_GetOwner(WindowHandle window);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonWindow_SetOwner(WindowHandle window, WindowHandle owner);
 }

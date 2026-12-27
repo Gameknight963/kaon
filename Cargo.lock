@@ -1270,7 +1270,9 @@ dependencies = [
  "blitz-html",
  "blitz-shell",
  "blitz-traits",
+ "cc",
  "keyboard-types",
+ "raw-window-handle",
  "stylo_dom",
  "winit-core",
 ]

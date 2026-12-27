@@ -120,6 +120,10 @@ public sealed partial class Application : IDisposable
         Native.KaonApplication_Destroy(Handle).Check();
         IsDisposed = true;
         _current = null;
+        foreach (Window window in _windows)
+        {
+            window.EndDialog();
+        }
         _windows.Clear();
     }
 

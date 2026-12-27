@@ -385,6 +385,7 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
     })
 }
 mod class_list;
+mod desktop;
 mod element;
 mod events;
 mod forms;

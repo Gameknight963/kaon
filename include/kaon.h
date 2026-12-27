@@ -88,12 +88,18 @@ KaonResult KaonApplication_ForceQuit(KaonApplication app);
 KaonResult KaonApplication_Destroy(KaonApplication app);
 
 /* Close and Quit return KaonDefaultPrevented on cancellation. Destroy
- * bypasses cancellation. While running, release occurs after dispatch. */
+ * bypasses cancellation. While running, release occurs after dispatch.
+ * Closing an owner also closes its owned windows. Hide ends modality. */
 KaonWindow KaonWindow_Create(KaonApplication app, const char *title, const char *html);
 KaonDocument KaonWindow_GetDocument(KaonWindow window);
 KaonResult KaonWindow_Show(KaonWindow window);
 KaonResult KaonWindow_Hide(KaonWindow window);
 int KaonWindow_IsVisible(KaonWindow window);
+KaonResult KaonWindow_ShowDialog(KaonWindow window, KaonWindow owner);
+size_t KaonWindow_GetOwnedWindowCount(KaonWindow window);
+KaonWindow KaonWindow_GetOwnedWindow(KaonWindow window, size_t index);
+KaonWindow KaonWindow_GetOwner(KaonWindow window);
+KaonResult KaonWindow_SetOwner(KaonWindow window, KaonWindow owner);
 KaonResult KaonWindow_Close(KaonWindow window);
 KaonResult KaonWindow_Destroy(KaonWindow window);
 

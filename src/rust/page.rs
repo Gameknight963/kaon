@@ -215,6 +215,7 @@ impl Shell {
             self.handles.insert(view.window_id(), window);
             self.blitz.windows.insert(view.window_id(), view);
         }
+        desktop::sync_owners();
     }
 }
 
@@ -247,6 +248,18 @@ impl ApplicationHandler for Shell {
         let Some(&key) = self.handles.get(&id) else {
             return;
         };
+        if APP.with_borrow(|a| a.disabled(key))
+            && !matches!(
+                event,
+                WindowEvent::RedrawRequested
+                    | WindowEvent::SurfaceResized(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+                    | WindowEvent::Moved(_)
+                    | WindowEvent::Focused(_)
+            )
+        {
+            return;
+        }
         if matches!(event, WindowEvent::CloseRequested) {
             lifecycle::close(key);
         } else {

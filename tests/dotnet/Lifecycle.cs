@@ -62,8 +62,27 @@ internal static partial class Program
         using Window child = new(app, "Child");
         IReadOnlyList<Window> windows = app.Windows;
         Check(windows.Count == 2 && !owner.IsVisible);
+        child.Owner = owner;
+        Check(owner.OwnedWindows.Single() == child && child.Owner == owner);
+        Throws<ArgumentException>(() => owner.Owner = child);
+        owner.Show();
+        Task dialog = child.ShowDialogAsync(owner);
+        Check(child.IsVisible && !dialog.IsCompleted);
+        Throws<InvalidOperationException>(() => child.Owner = null);
+        child.Hide();
+        Check(dialog.IsCompletedSuccessfully && !child.IsVisible);
+        dialog = child.ShowDialogAsync(owner);
+        bool veto = true;
+        child.Closing += (CancelEventArgs args) => args.Cancel = veto;
         owner.Close();
-        Check(owner.IsClosed && windows.Count == 1);
+        Check(windows.Count == 2 && !dialog.IsCompleted);
+        veto = false;
+        string order = "";
+        child.Closed += () => order += "child";
+        owner.Closed += () => order += "owner";
+        owner.Close();
+        Check(order == "childowner" && windows.Count == 0 && dialog.IsCompletedSuccessfully);
+        Throws<ObjectDisposedException>(child.Show);
         Throws<ObjectDisposedException>(() => app.Run(owner));
     }
 }

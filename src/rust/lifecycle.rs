@@ -25,7 +25,10 @@ pub(super) struct Lifecycle {
 
 #[derive(Default)]
 pub(super) struct Presentation {
+    pub owner: Handle,
+    pub applied: (Option<Handle>, bool),
     pub visible: bool,
+    pub modal: bool,
     pub native: Option<Arc<dyn blitz_shell::Window>>,
 }
 
@@ -65,6 +68,34 @@ extern "C" fn window_count(id: Handle) -> usize {
     })
 }
 
+#[unsafe(export_name = "KaonWindow_GetOwnedWindowCount")]
+extern "C" fn owned_count(id: Handle) -> usize {
+    boundary(|| {
+        APP.with_borrow(|a| {
+            if !a.windows.contains_key(&id) {
+                return 0;
+            }
+            a.windows.values().filter(|w| w.view.owner == id).count()
+        })
+    })
+}
+
+#[unsafe(export_name = "KaonWindow_GetOwnedWindow")]
+extern "C" fn owned_window(id: Handle, index: usize) -> Handle {
+    boundary(|| {
+        APP.with_borrow(|a| {
+            if !a.windows.contains_key(&id) {
+                return Handle::default();
+            }
+            ordered(a)
+                .into_iter()
+                .filter(|key| a.windows[key].view.owner == id)
+                .nth(index)
+                .unwrap_or_default()
+        })
+    })
+}
+
 #[unsafe(export_name = "KaonApplication_GetWindow")]
 extern "C" fn get_window(id: Handle, index: usize) -> Handle {
     boundary(|| {
@@ -87,17 +118,80 @@ impl Application {
         }
         Ok(())
     }
+
+    fn descendant(&self, mut id: Handle, ancestor: Handle) -> bool {
+        while let Some(window) = self.windows.get(&id) {
+            if id == ancestor {
+                return true;
+            }
+            id = window.view.owner;
+        }
+        false
+    }
+
+    pub(super) fn disabled(&self, id: Handle) -> bool {
+        self.windows
+            .values()
+            .any(|w| w.view.modal && self.descendant(w.view.owner, id))
+    }
 }
+
+#[unsafe(export_name = "KaonWindow_GetOwner")]
+extern "C" fn get_owner(id: Handle) -> Handle {
+    boundary(|| APP.with_borrow(|a| a.windows.get(&id).map(|w| w.view.owner).unwrap_or_default()))
+}
+
+#[unsafe(export_name = "KaonWindow_SetOwner")]
+extern "C" fn set_owner(id: Handle, owner: Handle) -> Status {
+    status(|| {
+        APP.with_borrow_mut(|app| {
+            app.editable(id)?;
+            if owner.id != 0 {
+                app.editable(owner)?;
+                if app.descendant(owner, id) {
+                    return Err(Status::InvalidArgument);
+                }
+            }
+            let view = &mut app.windows.get_mut(&id).unwrap().view;
+            if view.modal {
+                return Err(Status::InvalidState);
+            }
+            view.owner = owner;
+            post::wake(app.id);
+            Ok(())
+        })
+    })
+}
+
 #[unsafe(export_name = "KaonWindow_IsVisible")]
 extern "C" fn visible(id: Handle) -> c_int {
     boundary(|| APP.with_borrow(|a| a.windows.get(&id).is_some_and(|w| w.view.visible) as c_int))
 }
 
-fn present(id: Handle, show: bool) -> Outcome<()> {
+fn present(id: Handle, show: bool, dialog: Option<Handle>) -> Outcome<()> {
     let (native, hidden, app_id) = APP.with_borrow_mut(|app| {
         app.editable(id)?;
+        if let Some(owner) = dialog {
+            app.editable(owner)?;
+            if app.descendant(owner, id) {
+                return Err(Status::InvalidArgument);
+            }
+            if app.windows[&id].view.visible
+                || !app.windows[&owner].view.visible
+                || app.disabled(owner)
+            {
+                return Err(Status::InvalidState);
+            }
+        }
         let view = &mut app.windows.get_mut(&id).unwrap().view;
         let hidden = view.visible && !show;
+        if let Some(owner) = dialog {
+            view.owner = owner;
+            view.modal = true;
+        }
+        if !show {
+            view.modal = false;
+        }
         view.visible = show;
         Ok((view.native.clone(), hidden, app.id))
     })?;
@@ -116,12 +210,17 @@ fn present(id: Handle, show: bool) -> Outcome<()> {
 
 #[unsafe(export_name = "KaonWindow_Show")]
 pub(super) extern "C" fn show(id: Handle) -> Status {
-    status(|| present(id, true))
+    status(|| present(id, true, None))
 }
 
 #[unsafe(export_name = "KaonWindow_Hide")]
 extern "C" fn hide(id: Handle) -> Status {
-    status(|| present(id, false))
+    status(|| present(id, false, None))
+}
+
+#[unsafe(export_name = "KaonWindow_ShowDialog")]
+extern "C" fn dialog(id: Handle, owner: Handle) -> Status {
+    status(|| present(id, true, Some(owner)))
 }
 
 // Ask every affected window before committing any close. The registry stays
@@ -141,13 +240,23 @@ fn request(app_id: Option<Handle>, root: Handle, force: bool) -> Outcome<()> {
         } else if a.life.pending.contains(&root) {
             return Ok(None);
         }
-        let quit = app_id.is_some() || a.life.main == root;
+        let quit = app_id.is_some() || a.descendant(a.life.main, root);
         if a.life.checking {
             a.life.force |= force && quit;
             return Ok(None);
         }
         let mut ids = ordered(a);
-        ids.retain(|id| (quit || *id == root) && !a.life.pending.contains(id));
+        ids.retain(|id| (quit || a.descendant(*id, root)) && !a.life.pending.contains(id));
+        // Owners outlive their owned windows.
+        ids.sort_by_cached_key(|id| {
+            let mut current = *id;
+            let mut depth = 0;
+            while let Some(w) = a.windows.get(&current) {
+                current = w.view.owner;
+                depth += 1;
+            }
+            std::cmp::Reverse(depth)
+        });
         a.life.checking = true;
         Ok(Some((a.id, quit, ids)))
     })?;
