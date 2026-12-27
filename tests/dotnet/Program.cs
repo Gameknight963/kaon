@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Kaon;
 
-internal static class Program
+internal static partial class Program
 {
     private static void Check(bool condition, [CallerArgumentExpression(nameof(condition))] string? message = null)
     {
@@ -24,11 +24,14 @@ internal static class Program
     }
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         try
         {
-            Run();
+            if (args is ["--ui"] or ["--ui-error"])
+                UiLoop(args[0] == "--ui-error");
+            else
+                Run();
             Console.WriteLine("Kaon .NET tests passed.");
             return 0;
         }
@@ -44,8 +47,13 @@ internal static class Program
         using Application app = new();
         Throws<InvalidOperationException>(() => new Application());
         Throws<InvalidOperationException>(app.Quit);
+        Throws<ArgumentNullException>(() => app.Post(null!));
+        WeakReference pending = QueueAction(app);
+        SynchronizationContext? previous = SynchronizationContext.Current;
         Throws<InvalidOperationException>(app.Run);
-        Check(!app.IsRunning);
+        Check(!app.IsRunning && SynchronizationContext.Current == previous);
+        GC.Collect();
+        Check(pending.IsAlive);
         using Window window = new(app, "Kaon 🪟", "<!doctype html><main id='root'></main>");
         Document document = window.Document;
 
@@ -57,9 +65,20 @@ internal static class Program
 
         EventListener last = document.Body.AddEventListener("final", (Event e) => { });
         app.Dispose();
+        GC.Collect();
+        Check(!pending.IsAlive);
+        Throws<ObjectDisposedException>(() => app.Post(() => { }));
         Check(app.IsDisposed && window.IsClosed && last.IsDisposed);
         Throws<ObjectDisposedException>(() => document.CreateElement("div"));
         Throws<ObjectDisposedException>(app.Run);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference QueueAction(Application app, Action? callback = null)
+    {
+        Action action = () => callback?.Invoke();
+        app.Post(action);
+        return new WeakReference(action);
     }
 
     private static void Dom(Document document)

@@ -76,8 +76,14 @@ if(KAON_BUILD_DOTNET)
     set(dotnet_project "examples/counter-csharp/Kaon.Counter.csproj")
     if(BUILD_TESTING)
         set(dotnet_project "Kaon.slnx")
-        add_test(NAME kaon_dotnet COMMAND "${DOTNET}"
-            "${dotnet_artifacts}/bin/Kaon.Tests/${profile}/Kaon.Tests.dll")
+        set(dotnet_tests "${dotnet_artifacts}/bin/Kaon.Tests/${profile}/Kaon.Tests.dll")
+        add_test(NAME kaon_dotnet COMMAND "${DOTNET}" "${dotnet_tests}")
+        option(KAON_TEST_GUI "Run tests that open native windows" OFF)
+        if(KAON_TEST_GUI)
+            add_test(NAME kaon_dotnet_ui COMMAND "${DOTNET}" "${dotnet_tests}" --ui)
+            add_test(NAME kaon_dotnet_ui_error COMMAND "${DOTNET}" "${dotnet_tests}" --ui-error)
+            set_tests_properties(kaon_dotnet_ui kaon_dotnet_ui_error PROPERTIES TIMEOUT 30)
+        endif()
     endif()
     add_custom_target(kaon_dotnet ALL
         # The Visual Studio developer shell exports Platform for native builds.

@@ -17,6 +17,17 @@ internal static unsafe partial class Native
 
     [LibraryImport(Library)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonApplication_Post(
+        ApplicationHandle app, delegate* unmanaged[Cdecl]<void*, void> callback, void* user);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonApplication_PostEx(
+        ApplicationHandle app, delegate* unmanaged[Cdecl]<void*, void> callback,
+        void* user, delegate* unmanaged[Cdecl]<void*, void> destroy);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial Result KaonApplication_Quit(ApplicationHandle app);
 
     [LibraryImport(Library)]

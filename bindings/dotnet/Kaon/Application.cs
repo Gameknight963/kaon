@@ -7,21 +7,25 @@ namespace Kaon;
 public sealed class Application : IDisposable
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
+    private readonly KaonSynchronizationContext _context;
     private ExceptionDispatchInfo? _runFailure;
     private DispatchFrame? _dispatch;
     private bool _reportingException;
 
     internal ApplicationHandle Handle { get; }
+    internal bool IsApplicationThread => Environment.CurrentManagedThreadId == _threadId;
     public bool IsDisposed { get; private set; }
     public bool IsRunning { get; private set; }
 
-    /// <summary>Reports exceptions thrown synchronously by event handlers.
-    /// Set Handled to continue dispatch. Otherwise DispatchEvent or Run
-    /// rethrows the exception after native code returns.</summary>
+    /// <summary>Reports failures in event handlers, posted actions and async
+    /// callbacks that resume on Kaon's synchronization context. Set Handled
+    /// to continue. Otherwise DispatchEvent or Run rethrows the exception
+    /// after native code returns.</summary>
     public event Action<UnhandledExceptionEventArgs>? UnhandledException;
 
     public Application()
     {
+        _context = new(this);
         Handle = Native.KaonApplication_Create();
         if (Handle.Id == 0)
             throw new InvalidOperationException("Kaon supports one active application per UI thread and one Run per process.");
@@ -29,7 +33,7 @@ public sealed class Application : IDisposable
 
     internal void CheckThread()
     {
-        if (Environment.CurrentManagedThreadId != _threadId)
+        if (!IsApplicationThread)
             throw new InvalidOperationException("Kaon must be used on its application thread.");
     }
 
@@ -39,8 +43,9 @@ public sealed class Application : IDisposable
         ObjectDisposedException.ThrowIf(IsDisposed, this);
     }
 
-    /// <summary>Runs the UI loop until the last window closes. On Windows,
-    /// mark the entry point with <c>[STAThread]</c> for OLE support.</summary>
+    /// <summary>Runs the UI loop until the last window closes. By default,
+    /// await in a UI callback resumes on this thread while the loop is running.
+    /// On Windows, mark the entry point with <c>[STAThread]</c> for OLE support.</summary>
     public void Run()
     {
         CheckAlive();
@@ -49,6 +54,8 @@ public sealed class Application : IDisposable
         if (OperatingSystem.IsWindows() && Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
             throw new InvalidOperationException("Kaon requires an STA thread on Windows. Add [STAThread] to Main.");
 
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(_context);
         IsRunning = true;
         Result result;
         try
@@ -58,12 +65,22 @@ public sealed class Application : IDisposable
         finally
         {
             IsRunning = false;
+            SynchronizationContext.SetSynchronizationContext(previous);
         }
 
         ExceptionDispatchInfo? failure = _runFailure;
         _runFailure = null;
         failure?.Throw();
         result.Check();
+    }
+
+    /// <summary>Queues an action on the UI thread from any thread. Actions
+    /// posted before Run wait for startup. Shutdown discards pending actions
+    /// and rejects new ones.</summary>
+    public void Post(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        _context.Enqueue(static (object? state) => ((Action)state!)(), action).Check();
     }
 
     /// <summary>Requests that all windows close after the current callback returns.
