@@ -104,6 +104,16 @@ KaonResult KaonWindow_SetOwner(KaonWindow window, KaonWindow owner);
 KaonResult KaonWindow_Close(KaonWindow window);
 KaonResult KaonWindow_Destroy(KaonWindow window);
 
+/* Resource lookup runs synchronously on the UI thread. path is decoded
+ * relative to app:///. Copy data into response during this call only.
+ * A missing response falls through to the optional directory. Do not
+ * reenter Kaon from a provider except to call SetBytes. */
+typedef struct KaonResourceResponse KaonResourceResponse;
+typedef void (*KaonResourceProviderFn)(const char *path, KaonResourceResponse *response, void *user);
+KaonResult KaonApplication_SetResourceProvider(KaonApplication app, KaonResourceProviderFn provider, void *user);
+KaonResult KaonApplication_SetResourceDirectory(KaonApplication app, const char *path);
+KaonResult KaonResourceResponse_SetBytes(KaonResourceResponse *response, const uint8_t *bytes, size_t length);
+
 /* Immutable, thread-safe images. Each creation, Retain and GetIcon returns
  * a separate handle to release. SetIcon keeps a reference and accepts zero
  * to reset. Decoders support PNG, BMP and ICO. RGBA uses packed RGBA8 rows. */

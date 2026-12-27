@@ -1278,9 +1278,11 @@ dependencies = [
  "image",
  "keyboard-types",
  "peniko",
+ "percent-encoding",
  "raw-window-handle",
  "stylo",
  "stylo_dom",
+ "url",
  "winit-core",
 ]
 

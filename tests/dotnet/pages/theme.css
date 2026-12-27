@@ -1,0 +1,2 @@
+#home { display: flex; app-region: drag; }
+#home a { app-region: no-drag; }

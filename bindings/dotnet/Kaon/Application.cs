@@ -31,6 +31,8 @@ public sealed partial class Application : IDisposable
             throw new InvalidOperationException("Kaon supports one active application per UI thread and one Run per process.");
         Native.KaonApplication_SetLifecycleHandler(Handle, &OnLifecycle, null).Check();
         _current = this;
+        Resources = new(this);
+        Native.KaonApplication_SetResourceProvider(Handle, &ResolveResource, null).Check();
     }
 
     internal void CheckThread()

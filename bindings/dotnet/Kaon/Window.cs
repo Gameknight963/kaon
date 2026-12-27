@@ -23,6 +23,16 @@ public sealed partial class Window : IDisposable
             throw new InvalidOperationException("Could not create a window. The application may be shutting down.");
         Document = new(this, Native.KaonWindow_GetDocument(_handle));
         application.Register(this);
+        try
+        {
+            // Parsing the initial HTML may invoke a managed resource provider.
+            application.CompleteLifecycle(Result.Ok);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public bool IsClosed

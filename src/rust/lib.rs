@@ -183,6 +183,7 @@ extern "C" fn destroy_app(id: Handle) -> Status {
             app.id = Handle::default();
             Ok(std::mem::take(&mut app.windows))
         })?;
+        resources::clear();
         post::unregister(id);
         drop(windows);
         Ok(())
@@ -211,6 +212,11 @@ unsafe extern "C" fn create_window(
                 html,
                 blitz_dom::DocumentConfig {
                     html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
+                    base_url: Some("app:///".to_owned()),
+                    net_provider: Some(std::sync::Arc::new(resources::LocalResources {
+                        app: app_id,
+                        allow_files: false,
+                    })),
                     ..Default::default()
                 },
             )
@@ -383,6 +389,7 @@ mod forms;
 mod images;
 mod page;
 mod post;
+mod resources;
 mod selectors;
 mod styles;
 mod text;

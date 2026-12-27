@@ -55,6 +55,7 @@ internal static partial class Program
         WeakReference pending = QueueAction(app);
         SynchronizationContext? previous = SynchronizationContext.Current;
         Lifecycle(app);
+        Navigation(app);
         Check(!app.IsRunning && SynchronizationContext.Current == previous);
         GC.Collect();
         Check(pending.IsAlive);
