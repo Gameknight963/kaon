@@ -20,6 +20,10 @@ int main(void) {
     CHECK(KaonNode_GetNextSibling(first).Id == bold.Id);
     CHECK(KaonNode_GetPreviousElementSibling(last).Id == bold.Id);
     CHECK(KaonNode_IsConnected(first));
+    CHECK(KaonElement_SetStyleProperty(bold, "display", "flex", 0) == KaonOk);
+    char *style = KaonElement_GetComputedStyleAlloc(bold, "display");
+    CHECK(style && strcmp(style, "flex") == 0);
+    Kaon_Free(style);
     KaonNode copy = KaonNode_CloneNode(bold, 1);
     CHECK(KaonNode_Contains(copy, KaonNode_GetFirstChild(copy)));
     CHECK(!KaonNode_IsConnected(copy));

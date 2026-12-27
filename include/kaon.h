@@ -209,6 +209,15 @@ KaonResult KaonElement_SetInnerHtml(KaonElement element, const char *html);
 char *KaonElement_GetInnerHtmlAlloc(KaonElement element);
 char *KaonElement_GetOuterHtmlAlloc(KaonElement element);
 
+/* CSS names use hyphens. An empty property name reads the whole inline
+ * declaration block. An empty value removes a property. */
+size_t KaonElement_GetStyleProperty(KaonElement element, const char *name, char *buffer, size_t capacity);
+char *KaonElement_GetStylePropertyAlloc(KaonElement element, const char *name);
+size_t KaonElement_GetComputedStyle(KaonElement element, const char *name, char *buffer, size_t capacity);
+char *KaonElement_GetComputedStyleAlloc(KaonElement element, const char *name);
+KaonResult KaonElement_SetStyleProperty(KaonElement element, const char *name, const char *value, int important);
+KaonResult KaonElement_RemoveStyleProperty(KaonElement element, const char *name);
+
 /* Setters update text nodes in place or replace an element's children.
  * SetTextN reads exactly length bytes without a terminator.
  * Embedded NULs and invalid UTF-8 are

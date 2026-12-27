@@ -6,7 +6,7 @@ namespace Kaon;
 
 internal enum StringProperty
 {
-    Text, TagName, Attribute, InnerHtml, OuterHtml,
+    Text, TagName, Attribute, InnerHtml, OuterHtml, Style, ComputedStyle,
     InputValue, InputDefaultValue, TextAreaValue, TextAreaDefaultValue, SelectValue, OptionValue
 }
 
@@ -36,6 +36,8 @@ internal static unsafe class Utf8
     {
         nuint Copy(byte* buffer, nuint size) => property switch
         {
+            StringProperty.Style => Native.KaonElement_GetStyleProperty(node, name, buffer, size),
+            StringProperty.ComputedStyle => Native.KaonElement_GetComputedStyle(node, name, buffer, size),
             StringProperty.InnerHtml => Native.KaonElement_GetInnerHtml(node, buffer, size),
             StringProperty.OuterHtml => Native.KaonElement_GetOuterHtml(node, buffer, size),
             StringProperty.Text => Native.KaonNode_GetText(node, buffer, size),

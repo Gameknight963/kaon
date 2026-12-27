@@ -382,6 +382,7 @@ mod images;
 mod page;
 mod post;
 mod selectors;
+mod styles;
 mod text;
 mod tree;
 mod window;
