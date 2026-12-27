@@ -45,6 +45,13 @@ pub(super) fn unregister(id: Handle) {
     drop(queue);
 }
 
+pub(super) fn wake(id: Handle) {
+    let proxy = queues().get(&id).and_then(|q| q.proxy.clone());
+    if let Some(proxy) = proxy {
+        proxy.wake_up();
+    }
+}
+
 pub(super) fn connect(id: Handle, proxy: &BlitzShellProxy) {
     let wake = {
         let mut queues = queues();

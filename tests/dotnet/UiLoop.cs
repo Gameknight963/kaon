@@ -115,7 +115,7 @@ internal static partial class Program
             if (fail)
                 Check(Throws<ApplicationException>(app.Run) == unhandled);
             else
-                app.Run();
+                app.Run(window);
             Check(SynchronizationContext.Current == previous);
         }
         finally

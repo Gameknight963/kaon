@@ -1,0 +1,44 @@
+#include <kaon.h>
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr, "Check failed at line %d: %s\n", __LINE__, #expr); \
+    return 1; \
+} } while (0)
+
+typedef struct Observer {
+    int Cancel;
+    int Closed;
+    KaonWindow Order[2];
+} Observer;
+
+static int OnLifecycle(KaonLifecycleEvent event, KaonWindow window, void *user) {
+    Observer *observer = (Observer *)user;
+    if (event == KaonLifecycleEvent_Closed && observer->Closed < 2)
+        observer->Order[observer->Closed++] = window;
+    return event == KaonLifecycleEvent_Closing && observer->Cancel;
+}
+
+int main(void) {
+    KaonApplication app = KaonApplication_Create();
+    Observer observer = {0};
+    CHECK(KaonApplication_SetLifecycleHandler(app, OnLifecycle, &observer) == KaonOk);
+    KaonWindow owner = KaonWindow_Create(app, "Owner", "");
+    KaonWindow child = KaonWindow_Create(app, "Child", "");
+    CHECK(KaonApplication_GetWindowCount(app) == 2);
+    CHECK(KaonApplication_GetWindow(app, 0).Id == owner.Id);
+    CHECK(KaonApplication_GetWindow(app, 1).Id == child.Id);
+    CHECK(KaonApplication_GetWindow(app, 2).Id == 0);
+    CHECK(KaonWindow_Show(owner) == KaonOk);
+    observer.Cancel = 1;
+    CHECK(KaonWindow_Close(owner) == KaonDefaultPrevented);
+    CHECK(!observer.Closed);
+    observer.Cancel = 0;
+    CHECK(KaonWindow_Close(owner) == KaonOk);
+    CHECK(observer.Closed == 1 && KaonWindow_Close(child) == KaonOk);
+    CHECK(KaonWindow_Show(owner) == KaonInvalidHandle);
+    CHECK(KaonApplication_GetWindowCount(app) == 0);
+    CHECK(KaonApplication_Destroy(app) == KaonOk);
+    return 0;
+}

@@ -90,7 +90,12 @@ unsafe extern "C" fn kaon_free(buffer: *mut c_void) {
 
 use events::DocumentState;
 
+mod lifecycle;
+#[cfg(test)]
+use lifecycle::quit;
+
 struct Window {
+    view: lifecycle::Presentation,
     title: String,
     document: Handle,
     dom: Rc<RefCell<BaseDocument>>,
@@ -108,6 +113,7 @@ enum Phase {
 
 #[derive(Default)]
 struct Application {
+    life: lifecycle::Lifecycle,
     id: Handle,
     windows: HashMap<Handle, Window>,
     phase: Phase,
@@ -164,34 +170,16 @@ extern "C" fn create() -> Handle {
     })
 }
 
-#[unsafe(export_name = "KaonApplication_Quit")]
-extern "C" fn quit(id: Handle) -> Status {
-    status(|| {
-        APP.with_borrow_mut(|app| {
-            app.validate(id)?;
-            match app.phase {
-                Phase::Quitting => return Ok(()),
-                Phase::Ready | Phase::Finished => return Err(Status::InvalidState),
-                Phase::Running => {}
-            }
-            post::stop(id);
-            // Blitz queues CloseWindow and exits when it processes the last one.
-            // Page::drop releases the handles after dispatch has unwound.
-            for window in app.windows.values() {
-                window.dom.borrow().shell_provider.request_window_close();
-            }
-            app.phase = Phase::Quitting;
-            Ok(())
-        })
-    })
-}
-
 #[unsafe(export_name = "KaonApplication_Destroy")]
 extern "C" fn destroy_app(id: Handle) -> Status {
     status(|| {
         // Destructors can call Kaon. Release ownership before invoking them.
         let windows = APP.with_borrow_mut(|app| {
             app.check_idle(id)?;
+            if app.life.checking {
+                return Err(Status::InvalidState);
+            }
+            app.life = Default::default();
             app.id = Handle::default();
             Ok(std::mem::take(&mut app.windows))
         })?;
@@ -209,7 +197,10 @@ unsafe extern "C" fn create_window(
 ) -> Handle {
     boundary(|| {
         APP.with_borrow_mut(|app| {
-            if app.validate(app_id).is_err() || app.phase != Phase::Ready {
+            if app.validate(app_id).is_err()
+                || app.life.checking
+                || !matches!(app.phase, Phase::Ready | Phase::Running)
+            {
                 return Handle::default();
             }
             let (Ok(title), Ok(html)) = (unsafe { utf8(title) }, unsafe { utf8(html) }) else {
@@ -222,6 +213,7 @@ unsafe extern "C" fn create_window(
             app.windows.insert(
                 id,
                 Window {
+                    view: Default::default(),
                     title: title.to_owned(),
                     document: Handle::new(),
                     dom: Rc::new(RefCell::new(dom)),
@@ -230,19 +222,6 @@ unsafe extern "C" fn create_window(
             );
             id
         })
-    })
-}
-
-#[unsafe(export_name = "KaonWindow_Destroy")]
-extern "C" fn destroy_window(id: Handle) -> Status {
-    status(|| {
-        APP.with_borrow_mut(|app| {
-            if matches!(app.phase, Phase::Running | Phase::Quitting) {
-                return Err(Status::InvalidState);
-            }
-            app.windows.remove(&id).ok_or(Status::InvalidHandle)
-        })
-        .map(drop)
     })
 }
 

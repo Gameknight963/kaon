@@ -33,6 +33,6 @@ internal static class Program
         int count = 0;
         button.Click += (MouseEvent e) => value.TextContent = (++count).ToString();
 
-        app.Run();
+        app.Run(window);
     }
 }

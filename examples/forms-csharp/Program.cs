@@ -80,6 +80,6 @@ internal static class Program
 
         username.Focus();
         username.SelectAll();
-        app.Run();
+        app.Run(window);
     }
 }

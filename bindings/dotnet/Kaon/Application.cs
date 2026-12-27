@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Kaon;
 
 /// <summary>Owns the windows and the native UI loop on the creating thread.</summary>
-public sealed class Application : IDisposable
+public sealed partial class Application : IDisposable
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
     private readonly KaonSynchronizationContext _context;
@@ -23,12 +23,14 @@ public sealed class Application : IDisposable
     /// after native code returns.</summary>
     public event Action<UnhandledExceptionEventArgs>? UnhandledException;
 
-    public Application()
+    public unsafe Application()
     {
         _context = new(this);
         Handle = Native.KaonApplication_Create();
         if (Handle.Id == 0)
             throw new InvalidOperationException("Kaon supports one active application per UI thread and one Run per process.");
+        Native.KaonApplication_SetLifecycleHandler(Handle, &OnLifecycle, null).Check();
+        _current = this;
     }
 
     internal void CheckThread()
@@ -43,10 +45,21 @@ public sealed class Application : IDisposable
         ObjectDisposedException.ThrowIf(IsDisposed, this);
     }
 
-    /// <summary>Runs the UI loop until the last window closes. By default,
+    /// <summary>Runs until Quit or ForceQuit, even when no windows remain. By default,
     /// await in a UI callback resumes on this thread while the loop is running.
     /// On Windows, mark the entry point with <c>[STAThread]</c> for OLE support.</summary>
-    public void Run()
+    public void Run() => RunCore(null);
+
+    /// <summary>Shows the main window and requests application shutdown when it closes.</summary>
+    public void Run(Window mainWindow)
+    {
+        ArgumentNullException.ThrowIfNull(mainWindow);
+        if (mainWindow.Application != this)
+            throw new ArgumentException("Window belongs to another application.", nameof(mainWindow));
+        RunCore(mainWindow);
+    }
+
+    private void RunCore(Window? mainWindow)
     {
         CheckAlive();
         if (IsRunning || _dispatch != null)
@@ -60,7 +73,9 @@ public sealed class Application : IDisposable
         Result result;
         try
         {
-            result = Native.KaonApplication_Run(Handle);
+            result = mainWindow == null
+                ? Native.KaonApplication_Run(Handle)
+                : Native.KaonApplication_RunWithMainWindow(Handle, mainWindow.Handle);
         }
         finally
         {
@@ -88,7 +103,13 @@ public sealed class Application : IDisposable
     public void Quit()
     {
         CheckAlive();
-        Native.KaonApplication_Quit(Handle).Check();
+        CompleteLifecycle(Native.KaonApplication_Quit(Handle));
+    }
+
+    public void ForceQuit()
+    {
+        CheckAlive();
+        Native.KaonApplication_ForceQuit(Handle).Check();
     }
 
     public void Dispose()
@@ -98,6 +119,8 @@ public sealed class Application : IDisposable
         CheckThread();
         Native.KaonApplication_Destroy(Handle).Check();
         IsDisposed = true;
+        _current = null;
+        _windows.Clear();
     }
 
     // Each nested dispatch has its own exception boundary and borrowed data.
@@ -193,7 +216,7 @@ public sealed class Application : IDisposable
         else
         {
             _runFailure ??= ExceptionDispatchInfo.Capture(exception);
-            Native.KaonApplication_Quit(Handle);
+            Native.KaonApplication_ForceQuit(Handle);
         }
         return false;
     }

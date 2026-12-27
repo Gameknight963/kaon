@@ -54,7 +54,7 @@ internal static partial class Program
             complete = true;
             app.Quit();
         });
-        app.Run();
+        app.Run(window);
         Check(complete && window.IsClosed);
     }
 }

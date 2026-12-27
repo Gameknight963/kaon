@@ -1,13 +1,13 @@
 namespace Kaon;
 
-/// <summary>Create windows before Application.Run. Dispose can discard a
-/// window before startup. Closing a running window releases its document.</summary>
-public sealed class Window : IDisposable
+/// <summary>An application-owned window. Show requests presentation on the UI loop.</summary>
+public sealed partial class Window : IDisposable
 {
     private readonly WindowHandle _handle;
+    internal WindowHandle Handle => _handle;
 
     public Application Application { get; }
-    public Document Document { get; }
+    public Document Document { get; private set; }
 
     public unsafe Window(Application application, string title, string html = "<!doctype html>")
     {
@@ -20,8 +20,9 @@ public sealed class Window : IDisposable
             _handle = Native.KaonWindow_Create(application.Handle, titleBytes, htmlBytes);
 
         if (_handle.Id == 0)
-            throw new InvalidOperationException("Could not create a window. Create windows before calling Run.");
+            throw new InvalidOperationException("Could not create a window. The application may be shutting down.");
         Document = new(this, Native.KaonWindow_GetDocument(_handle));
+        application.Register(this);
     }
 
     public bool IsClosed
@@ -36,6 +37,6 @@ public sealed class Window : IDisposable
     public void Dispose()
     {
         if (!IsClosed)
-            Native.KaonWindow_Destroy(_handle).Check();
+            Application.CompleteLifecycle(Native.KaonWindow_Destroy(_handle));
     }
 }

@@ -11,19 +11,6 @@ pub(super) struct Page {
     dom: Rc<RefCell<BaseDocument>>,
 }
 
-impl Drop for Page {
-    fn drop(&mut self) {
-        let window = APP.with_borrow_mut(|app| {
-            let window = app.windows.remove(&self.window);
-            if app.windows.is_empty() && app.phase == Phase::Running {
-                post::stop(app.id);
-            }
-            window
-        });
-        drop(window);
-    }
-}
-
 impl Page {
     #[cfg(test)]
     pub(super) fn for_test(window: Handle) -> Self {
@@ -41,7 +28,9 @@ impl Page {
             driver.flush_pending_events();
         }
         APP.with_borrow_mut(|app| {
-            if let Some(window) = app.windows.get_mut(&self.window) {
+            if let Some(window) = app.windows.get_mut(&self.window)
+                && Rc::ptr_eq(&self.dom, &window.dom)
+            {
                 window.state.finish(&mut self.dom.borrow_mut());
             }
         });
@@ -50,17 +39,6 @@ impl Page {
 
 #[test]
 fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
-    use blitz_traits::shell::ShellProvider;
-    use std::sync::Arc;
-
-    #[derive(Default)]
-    struct Shell(AtomicU64);
-    impl ShellProvider for Shell {
-        fn request_window_close(&self) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
     struct State {
         app: Handle,
         calls: usize,
@@ -93,10 +71,8 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
             )
         };
         let dom = APP.with_borrow(|a| a.windows[&window].dom.clone());
-        let shell = Arc::new(Shell::default());
-        dom.borrow_mut().set_shell_provider(shell.clone());
         let node = unsafe { find(get_document(window), c"b".as_ptr()) };
-        (Page { window, dom }, shell, node)
+        (Page { window, dom }, window, node)
     });
     APP.with_borrow_mut(|a| a.phase = Phase::Running);
     let (page, _, button) = &mut pages[0];
@@ -116,10 +92,13 @@ fn quit_queues_one_close_per_window_and_lets_the_callback_finish() {
         state.results,
         [Status::Ok, Status::Ok, Status::InvalidState, Status::Ok]
     );
-    for (page, shell, node) in pages {
-        assert_eq!(shell.0.load(Ordering::Relaxed), 1);
-        assert_eq!(valid(node), 1);
-        drop(page);
+    assert_eq!(APP.with_borrow(|a| a.life.pending.len()), 2);
+    for (_, id, node) in &pages {
+        assert!(APP.with_borrow(|a| a.life.pending.contains(id)));
+        assert_eq!(valid(*node), 1);
+    }
+    lifecycle::drain(|_| {});
+    for (_, _, node) in pages {
         assert_eq!(valid(node), 0);
     }
     APP.with_borrow_mut(|a| a.phase = Phase::Finished);
@@ -164,6 +143,7 @@ fn click_can_replace_its_target_and_close_invalidates_handles() {
             .text_content(),
         "1 < 2"
     );
+    assert_eq!(lifecycle::close(window), Status::Ok);
     drop(page);
     assert_eq!(valid(button), 0);
     assert_eq!(destroy_app(app), Status::Ok);
@@ -192,25 +172,87 @@ impl Document for Page {
 
 struct Shell {
     id: Handle,
+    handles: HashMap<WindowId, Handle>,
     blitz: BlitzApplication<VelloWindowRenderer>,
+}
+
+impl Shell {
+    fn sync(&mut self, event_loop: &dyn ActiveEventLoop) {
+        lifecycle::drain(|key| {
+            if let Some((&id, _)) = self.handles.iter().find(|(_, handle)| **handle == key) {
+                self.handles.remove(&id);
+                self.blitz.windows.remove(&id);
+            }
+        });
+        if APP.with_borrow(|a| a.phase == Phase::Quitting && a.windows.is_empty()) {
+            event_loop.exit();
+            return;
+        }
+        let pending = APP.with_borrow(|app| {
+            lifecycle::ordered(app)
+                .into_iter()
+                .filter(|key| {
+                    let view = &app.windows[key].view;
+                    view.visible && view.native.is_none() && !app.life.pending.contains(key)
+                })
+                .collect::<Vec<_>>()
+        });
+        for window in pending {
+            let (title, dom) = APP.with_borrow(|a| {
+                let w = &a.windows[&window];
+                (w.title.clone(), w.dom.clone())
+            });
+            let config = WindowConfig::with_attributes(
+                Box::new(Page { window, dom }),
+                VelloWindowRenderer::new(),
+                WindowAttributes::default().with_title(title),
+            );
+            let mut view = blitz_shell::View::init(config, event_loop, &self.blitz.proxy);
+            view.resume();
+            APP.with_borrow_mut(|a| {
+                a.windows.get_mut(&window).unwrap().view.native = Some(view.window.clone());
+            });
+            self.handles.insert(view.window_id(), window);
+            self.blitz.windows.insert(view.window_id(), view);
+        }
+    }
 }
 
 impl ApplicationHandler for Shell {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.blitz.can_create_surfaces(event_loop);
+        self.sync(event_loop);
         // Pre-Run callbacks can call Quit once Blitz has attached the windows.
         post::connect(self.id, &self.blitz.proxy);
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
-        self.blitz.proxy_wake_up(event_loop);
-        if !event_loop.exiting() && !self.blitz.windows.is_empty() {
+        while let Ok(event) = self.blitz.event_queue.try_recv() {
+            if let blitz_shell::BlitzShellEvent::CloseWindow { window_id } = event {
+                if let Some(&id) = self.handles.get(&window_id) {
+                    lifecycle::close(id);
+                }
+            } else {
+                self.blitz.handle_blitz_shell_event(event_loop, event);
+            }
+        }
+        self.sync(event_loop);
+        if !event_loop.exiting() {
             post::dispatch(self.id);
+            self.sync(event_loop);
         }
     }
 
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        self.blitz.window_event(event_loop, id, event);
+        let Some(&key) = self.handles.get(&id) else {
+            return;
+        };
+        if matches!(event, WindowEvent::CloseRequested) {
+            lifecycle::close(key);
+        } else {
+            self.blitz.window_event(event_loop, id, event);
+        }
+        self.sync(event_loop);
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -239,38 +281,47 @@ impl ApplicationHandler for Shell {
 
 #[unsafe(export_name = "KaonApplication_Run")]
 extern "C" fn run(id: Handle) -> Status {
+    run_main(id, Handle::default())
+}
+
+#[unsafe(export_name = "KaonApplication_RunWithMainWindow")]
+extern "C" fn run_main(id: Handle, main: Handle) -> Status {
     status(|| {
-        let windows = APP.with_borrow_mut(|app| {
+        APP.with_borrow_mut(|app| {
             app.validate(id)?;
-            if app.phase != Phase::Ready || app.windows.is_empty() {
+            if app.phase != Phase::Ready || app.life.checking {
                 return Err(Status::InvalidState);
             }
+            if main.id != 0 {
+                app.windows
+                    .get_mut(&main)
+                    .ok_or(Status::InvalidHandle)?
+                    .view
+                    .visible = true;
+            }
+            app.life.main = main;
             app.phase = Phase::Running;
-            Ok(app
-                .windows
-                .iter()
-                .map(|(&key, w)| (key, w.title.clone(), w.dom.clone()))
-                .collect::<Vec<_>>())
+            Ok(())
         })?;
         let result = boundary(|| {
             let event_loop = create_default_event_loop();
             let (proxy, receiver) = BlitzShellProxy::new(event_loop.create_proxy());
-            let mut app = BlitzApplication::new(proxy, receiver);
-            for (window, title, dom) in windows {
-                app.add_window(WindowConfig::with_attributes(
-                    Box::new(Page { window, dom }),
-                    VelloWindowRenderer::new(),
-                    WindowAttributes::default().with_title(title),
-                ));
-            }
-            event_loop.run_app(Box::new(Shell { id, blitz: app })).ok()
+            let blitz = BlitzApplication::new(proxy, receiver);
+            event_loop
+                .run_app(Box::new(Shell {
+                    id,
+                    blitz,
+                    handles: HashMap::new(),
+                }))
+                .ok()
         });
-        let remaining = APP.with_borrow_mut(|app| {
+        APP.with_borrow_mut(|app| {
             app.phase = Phase::Finished;
-            std::mem::take(&mut app.windows)
+            app.life.pending = lifecycle::ordered(app);
         });
         post::finish(id);
-        drop(remaining);
+        lifecycle::drain(|_| {});
+        lifecycle::notify(lifecycle::Event::Exited, Handle::default());
         result.ok_or(Status::Error)
     })
 }

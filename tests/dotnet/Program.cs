@@ -28,7 +28,9 @@ internal static partial class Program
     {
         try
         {
-            if (args is ["--ui-forms"])
+            if (args is ["--ui-main"] or ["--ui-explicit"])
+                UiLifetime(args[0] == "--ui-explicit");
+            else if (args is ["--ui-forms"])
                 UiForms();
             else if (args is ["--ui"] or ["--ui-error"])
                 UiLoop(args[0] == "--ui-error");
@@ -52,7 +54,7 @@ internal static partial class Program
         Throws<ArgumentNullException>(() => app.Post(null!));
         WeakReference pending = QueueAction(app);
         SynchronizationContext? previous = SynchronizationContext.Current;
-        Throws<InvalidOperationException>(app.Run);
+        Lifecycle(app);
         Check(!app.IsRunning && SynchronizationContext.Current == previous);
         GC.Collect();
         Check(pending.IsAlive);

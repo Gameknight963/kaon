@@ -48,11 +48,28 @@ typedef enum KaonResult {
 typedef void (*KaonPostFn)(void *user);
 typedef void (*KaonDestroyFn)(void *user);
 
-/* One application per UI thread. Run once per process. Run opens all its
- * windows and blocks until the last closes. Destroy the application after
- * Run or before starting it to release all remaining windows and documents. */
+typedef enum KaonLifecycleEvent {
+    KaonLifecycleEvent_Quitting,
+    KaonLifecycleEvent_Closing,
+    KaonLifecycleEvent_Closed,
+    KaonLifecycleEvent_Exited,
+    KaonLifecycleEvent_Hidden,
+} KaonLifecycleEvent;
+
+/* Return nonzero to cancel Quitting or Closing. The window is zero for
+ * application events. Closed receives the former identity after invalidation.
+ * Keep user valid until the handler is replaced or the application destroyed. */
+typedef int (*KaonLifecycleFn)(KaonLifecycleEvent event, KaonWindow window, void *user);
+
+/* One application per UI thread. Run once per process. Show schedules a
+ * window for presentation. Run stays alive until explicit quit, even without
+ * windows. RunWithMainWindow shows mainWindow and quits on its closure. */
 KaonApplication KaonApplication_Create(void);
+KaonResult KaonApplication_SetLifecycleHandler(KaonApplication app, KaonLifecycleFn callback, void *user);
+size_t KaonApplication_GetWindowCount(KaonApplication app);
+KaonWindow KaonApplication_GetWindow(KaonApplication app, size_t index);
 KaonResult KaonApplication_Run(KaonApplication app);
+KaonResult KaonApplication_RunWithMainWindow(KaonApplication app, KaonWindow mainWindow);
 /* Thread-safe. Queue a callback on the UI thread, in submission order, never
  * inline. Posts before Run wait for window creation. Once shutdown begins,
  * new posts return KaonInvalidState and pending callbacks are discarded.
@@ -66,12 +83,18 @@ KaonResult KaonApplication_PostEx(KaonApplication app, KaonPostFn callback, void
  * KaonInvalidState. Run returns KaonOk on normal shutdown; the caller
  * still owns the application and the process continues. */
 KaonResult KaonApplication_Quit(KaonApplication app);
+/* ForceQuit bypasses cancellation but still delivers Closed and Exited. */
+KaonResult KaonApplication_ForceQuit(KaonApplication app);
 KaonResult KaonApplication_Destroy(KaonApplication app);
 
-/* Create and destroy windows before Run. Closing a running window releases
- * its document and every node, including detached subtrees. */
+/* Close and Quit return KaonDefaultPrevented on cancellation. Destroy
+ * bypasses cancellation. While running, release occurs after dispatch. */
 KaonWindow KaonWindow_Create(KaonApplication app, const char *title, const char *html);
 KaonDocument KaonWindow_GetDocument(KaonWindow window);
+KaonResult KaonWindow_Show(KaonWindow window);
+KaonResult KaonWindow_Hide(KaonWindow window);
+int KaonWindow_IsVisible(KaonWindow window);
+KaonResult KaonWindow_Close(KaonWindow window);
 KaonResult KaonWindow_Destroy(KaonWindow window);
 
 KaonElement KaonDocument_GetDocumentElement(KaonDocument document);

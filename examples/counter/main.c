@@ -42,7 +42,7 @@ int main(void) {
         KaonNode_AppendChild(body, value) == KaonOk &&
         KaonNode_AppendChild(body, button) == KaonOk &&
         KaonNode_AddEventListener(button, KAON_EVENT_CLICK, OnClick, &counter).Id)
-        result = KaonApplication_Run(app);
+        result = KaonApplication_RunWithMainWindow(app, window);
     KaonApplication_Destroy(app);
     return result;
 }
