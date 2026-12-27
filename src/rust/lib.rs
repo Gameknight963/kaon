@@ -69,6 +69,25 @@ unsafe fn utf8<'a>(ptr: *const c_char) -> Outcome<&'a str> {
         .map_err(|_| Status::InvalidArgument)
 }
 
+// Allocate and release C-owned results in the same runtime, even if the
+// host uses a different CRT.
+unsafe extern "C" {
+    fn malloc(size: usize) -> *mut c_void;
+    fn free(ptr: *mut c_void);
+}
+
+fn allocate<T>(count: usize) -> *mut T {
+    match count.checked_mul(size_of::<T>()) {
+        Some(bytes) if bytes > 0 && bytes <= isize::MAX as usize => unsafe { malloc(bytes).cast() },
+        _ => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(export_name = "Kaon_Free")]
+unsafe extern "C" fn kaon_free(buffer: *mut c_void) {
+    unsafe { free(buffer) }
+}
+
 use events::DocumentState;
 
 struct Window {
@@ -386,9 +405,11 @@ extern "C" fn append(parent: Node, child: Node) -> Status {
         Ok(())
     })
 }
+mod class_list;
 mod element;
 mod events;
 mod forms;
 mod page;
 mod post;
+mod selectors;
 mod text;

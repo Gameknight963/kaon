@@ -64,6 +64,10 @@ internal static unsafe partial class Native
 
     [LibraryImport(Library)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nuint KaonDocument_QuerySelectorAllAlloc(DocumentHandle document, byte* selector, NodeHandle** elements);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial NodeHandle KaonDocument_CreateElement(DocumentHandle document, byte* tagName);
 
     [LibraryImport(Library)]
@@ -109,6 +113,34 @@ internal static unsafe partial class Native
     [LibraryImport(Library)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial NodeHandle KaonElement_QuerySelector(NodeHandle element, byte* selector);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nuint KaonElement_QuerySelectorAllAlloc(NodeHandle element, byte* selector, NodeHandle** elements);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int KaonElement_Matches(NodeHandle element, byte* selector);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial NodeHandle KaonElement_Closest(NodeHandle element, byte* selector);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int KaonClassList_Contains(NodeHandle element, byte* token);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonClassList_Add(NodeHandle element, byte* token);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonClassList_Remove(NodeHandle element, byte* token);
+
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial Result KaonClassList_Toggle(NodeHandle element, byte* token, int* present);
 
     [LibraryImport(Library)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

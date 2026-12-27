@@ -114,12 +114,6 @@ pub(super) unsafe fn copy_string(
     .unwrap_or(usize::MAX)
 }
 
-// Allocate and release in the same runtime, even if the host uses another CRT.
-unsafe extern "C" {
-    fn malloc(size: usize) -> *mut c_void;
-    fn free(ptr: *mut c_void);
-}
-
 pub(super) fn alloc_string(
     node: Node,
     get: impl FnOnce(&blitz_dom::Node) -> Option<Cow<'_, str>>,
@@ -129,16 +123,11 @@ pub(super) fn alloc_string(
         if text.as_bytes().contains(&0) {
             return None;
         }
-        let buffer = unsafe { malloc(text.len() + 1) }.cast::<c_char>();
+        let buffer = allocate::<c_char>(text.len() + 1);
         if !buffer.is_null() {
             unsafe { write_text(buffer, &text) };
         }
         Some(buffer)
     })
     .unwrap_or(ptr::null_mut())
-}
-
-#[unsafe(export_name = "Kaon_Free")]
-unsafe extern "C" fn kaon_free(buffer: *mut c_void) {
-    unsafe { free(buffer) }
 }

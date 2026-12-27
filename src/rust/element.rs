@@ -28,28 +28,6 @@ pub(super) unsafe extern "C" fn find(doc: Handle, name: *const c_char) -> Elemen
     doc.element(|dom| dom.get_element_by_id(unsafe { utf8(name).ok()? }))
 }
 
-#[unsafe(export_name = "KaonDocument_QuerySelector")]
-unsafe extern "C" fn query(doc: Handle, selector: *const c_char) -> Element {
-    doc.element(|dom| {
-        dom.query_selector(unsafe { utf8(selector).ok()? })
-            .ok()
-            .flatten()
-    })
-}
-
-#[unsafe(export_name = "KaonElement_QuerySelector")]
-unsafe extern "C" fn query_in(element: Element, selector: *const c_char) -> Element {
-    element
-        .read(|dom, n| {
-            n.element_data()?;
-            let id = dom
-                .query_selector_in(n.id, unsafe { utf8(selector).ok()? })
-                .ok()??;
-            Some(element.document.node(id))
-        })
-        .unwrap_or_default()
-}
-
 #[unsafe(export_name = "KaonDocument_CreateTextNode")]
 unsafe extern "C" fn create_text(doc: Handle, value: *const c_char) -> Node {
     doc.with_dom(|dom, _| {

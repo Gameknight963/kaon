@@ -119,6 +119,29 @@ char *KaonElement_GetAttributeAlloc(KaonElement element, const char *name);
 KaonResult KaonElement_SetAttribute(KaonElement element, const char *name, const char *value);
 KaonResult KaonElement_RemoveAttribute(KaonElement element, const char *name);
 
+/* Closest tests the element itself before its ancestors. Invalid CSS
+ * selectors behave like a miss for all selector operations. */
+int KaonElement_Matches(KaonElement element, const char *selector);
+KaonElement KaonElement_Closest(KaonElement element, const char *selector);
+
+/* Snapshot in tree order. Return the total match count, or SIZE_MAX on
+ * failure. Capacity counts elements. Pass NULL, 0 to measure. The buffer
+ * receives up to capacity handles. Alloc variants set *elements to NULL
+ * for zero matches or failure. Free the array with Kaon_Free. The document
+ * continues to own the nodes, and destroying a node invalidates its handle. */
+size_t KaonDocument_QuerySelectorAll(KaonDocument document, const char *selector, KaonElement *buffer, size_t capacity);
+size_t KaonDocument_QuerySelectorAllAlloc(KaonDocument document, const char *selector, KaonElement **elements);
+size_t KaonElement_QuerySelectorAll(KaonElement element, const char *selector, KaonElement *buffer, size_t capacity);
+size_t KaonElement_QuerySelectorAllAlloc(KaonElement element, const char *selector, KaonElement **elements);
+
+/* Each operation uses one case-sensitive class name. Mutations reject
+ * empty tokens and ASCII whitespace. Add and Remove are idempotent.
+ * Toggle optionally writes the resulting membership to *present. */
+int KaonClassList_Contains(KaonElement element, const char *token);
+KaonResult KaonClassList_Add(KaonElement element, const char *token);
+KaonResult KaonClassList_Remove(KaonElement element, const char *token);
+KaonResult KaonClassList_Toggle(KaonElement element, const char *token, int *present);
+
 /* Specialized APIs accept the same handle as KaonElement. They validate
  * the HTML tag at runtime and return KaonInvalidNodeType for a mismatch.
  * A change to an input's type does not change its kind or its identity. */

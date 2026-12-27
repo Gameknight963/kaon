@@ -38,7 +38,7 @@ set_target_properties(counter PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}"
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(test IN ITEMS text events forms)
+    foreach(test IN ITEMS text events forms selectors)
         add_executable(kaon_${test}_test tests/${test}.c)
         target_compile_features(kaon_${test}_test PRIVATE c_std_11)
         target_link_libraries(kaon_${test}_test PRIVATE Kaon::Kaon)

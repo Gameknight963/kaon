@@ -61,6 +61,7 @@ internal static partial class Program
 
         Dom(document);
         Forms(app);
+        Selectors(app);
         BuiltInEvents(document);
         Events(document);
         Exceptions(app, document);

@@ -72,6 +72,46 @@ public sealed class Document
             return (Element?)Resolve(Native.KaonDocument_QuerySelector(_handle, bytes));
     }
 
+    /// <summary>Returns a snapshot of matching elements in document order.</summary>
+    public IReadOnlyList<Element> QuerySelectorAll(string selector) => QuerySelectorAll<Element>(selector);
+
+    /// <summary>Includes only matches of type T, in document order.</summary>
+    public IReadOnlyList<T> QuerySelectorAll<T>(string selector) where T : Element =>
+        QuerySelectorAll<T>(selector, null);
+
+    internal unsafe IReadOnlyList<T> QuerySelectorAll<T>(string selector, Element? scope) where T : Element
+    {
+        if (scope == null)
+            CheckAlive();
+        else
+            scope.CheckAlive();
+
+        NodeHandle* handles;
+        nuint count;
+        fixed (byte* bytes = Utf8.Encode(selector, stackalloc byte[Utf8.BufferSize]))
+            count = scope == null
+                ? Native.KaonDocument_QuerySelectorAllAlloc(_handle, bytes, &handles)
+                : Native.KaonElement_QuerySelectorAllAlloc(scope.Handle, bytes, &handles);
+
+        if (count == nuint.MaxValue)
+            throw new InvalidOperationException("Could not query elements.");
+        if (count == 0)
+            return [];
+
+        try
+        {
+            List<T> matches = new(checked((int)count));
+            for (nuint i = 0; i < count; i++)
+                if (Resolve(handles[i]) is T match)
+                    matches.Add(match);
+            return matches;
+        }
+        finally
+        {
+            Native.Kaon_Free(handles);
+        }
+    }
+
     public T CreateElement<T>() where T : Element
     {
         string tagName = typeof(T) switch
