@@ -94,40 +94,43 @@ pub(super) unsafe fn copy_string(
     capacity: usize,
     get: impl FnOnce(&blitz_dom::Node) -> Option<Cow<'_, str>>,
 ) -> usize {
-    if capacity != 0 {
-        if buffer.is_null() {
-            return usize::MAX;
-        }
+    node.read(|_, n| Some(unsafe { copy_value(get(n)?.as_ref(), buffer, capacity) }))
+        .unwrap_or_else(|| unsafe { missing(buffer, capacity) })
+}
+
+pub(super) unsafe fn missing(buffer: *mut c_char, capacity: usize) -> usize {
+    if capacity > 0 && !buffer.is_null() {
         unsafe { buffer.write(0) };
     }
-    node.read(|_, n| {
-        let text = get(n)?;
-        if text.as_bytes().contains(&0) {
-            return None;
-        }
-        if capacity != 0 {
-            let end = text.floor_char_boundary(capacity - 1);
-            unsafe { write_text(buffer, &text[..end]) };
-        }
-        Some(text.len())
-    })
-    .unwrap_or(usize::MAX)
+    usize::MAX
+}
+
+pub(super) unsafe fn copy_value(value: &str, buffer: *mut c_char, capacity: usize) -> usize {
+    if value.as_bytes().contains(&0) || (capacity > 0 && buffer.is_null()) {
+        return unsafe { missing(buffer, capacity) };
+    }
+    if capacity > 0 {
+        let end = value.floor_char_boundary(capacity - 1);
+        unsafe { write_text(buffer, &value[..end]) };
+    }
+    value.len()
 }
 
 pub(super) fn alloc_string(
     node: Node,
     get: impl FnOnce(&blitz_dom::Node) -> Option<Cow<'_, str>>,
 ) -> *mut c_char {
-    node.read(|_, n| {
-        let text = get(n)?;
-        if text.as_bytes().contains(&0) {
-            return None;
-        }
-        let buffer = allocate::<c_char>(text.len() + 1);
-        if !buffer.is_null() {
-            unsafe { write_text(buffer, &text) };
-        }
-        Some(buffer)
-    })
-    .unwrap_or(ptr::null_mut())
+    node.read(|_, n| Some(alloc_value(get(n)?.as_ref())))
+        .unwrap_or(ptr::null_mut())
+}
+
+pub(super) fn alloc_value(value: &str) -> *mut c_char {
+    if value.as_bytes().contains(&0) {
+        return ptr::null_mut();
+    }
+    let buffer = allocate::<c_char>(value.len() + 1);
+    if !buffer.is_null() {
+        unsafe { write_text(buffer, value) };
+    }
+    buffer
 }

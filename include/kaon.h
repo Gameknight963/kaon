@@ -103,6 +103,53 @@ KaonResult KaonWindow_SetOwner(KaonWindow window, KaonWindow owner);
 KaonResult KaonWindow_Close(KaonWindow window);
 KaonResult KaonWindow_Destroy(KaonWindow window);
 
+/* Size is the client area. FrameSize includes native decorations. Physical
+ * values are pixels. Before presentation scale is 1 and frame equals client.
+ * Zero minimum or maximum size clears that constraint. */
+typedef struct KaonSize { float Width, Height; } KaonSize;
+typedef struct KaonPhysicalSize { int32_t Width, Height; } KaonPhysicalSize;
+typedef struct KaonPoint { float X, Y; } KaonPoint;
+typedef struct KaonPhysicalPoint { int32_t X, Y; } KaonPhysicalPoint;
+
+KaonResult KaonWindow_Focus(KaonWindow window);
+int KaonWindow_IsFocused(KaonWindow window);
+char *KaonWindow_GetTitleAlloc(KaonWindow window);
+size_t KaonWindow_GetTitle(KaonWindow window, char *buffer, size_t capacity);
+KaonResult KaonWindow_SetTitle(KaonWindow window, const char *title);
+KaonSize KaonWindow_GetSize(KaonWindow window);
+KaonResult KaonWindow_SetSize(KaonWindow window, KaonSize value);
+KaonSize KaonWindow_GetFrameSize(KaonWindow window);
+KaonPhysicalSize KaonWindow_GetPhysicalSize(KaonWindow window);
+KaonResult KaonWindow_SetPhysicalSize(KaonWindow window, KaonPhysicalSize value);
+KaonPhysicalSize KaonWindow_GetPhysicalFrameSize(KaonWindow window);
+KaonPoint KaonWindow_GetPosition(KaonWindow window);
+KaonResult KaonWindow_SetPosition(KaonWindow window, KaonPoint value);
+KaonPhysicalPoint KaonWindow_GetPhysicalPosition(KaonWindow window);
+KaonResult KaonWindow_SetPhysicalPosition(KaonWindow window, KaonPhysicalPoint value);
+KaonSize KaonWindow_GetMinimumSize(KaonWindow window);
+KaonResult KaonWindow_SetMinimumSize(KaonWindow window, KaonSize value);
+KaonSize KaonWindow_GetMaximumSize(KaonWindow window);
+KaonResult KaonWindow_SetMaximumSize(KaonWindow window, KaonSize value);
+double KaonWindow_GetOpacity(KaonWindow window);
+KaonResult KaonWindow_SetOpacity(KaonWindow window, double value);
+double KaonWindow_GetScaleFactor(KaonWindow window);
+int KaonWindow_GetResizable(KaonWindow window);
+KaonResult KaonWindow_SetResizable(KaonWindow window, int value);
+int KaonWindow_GetDecorated(KaonWindow window);
+KaonResult KaonWindow_SetDecorated(KaonWindow window, int value);
+int KaonWindow_GetAlwaysOnTop(KaonWindow window);
+KaonResult KaonWindow_SetAlwaysOnTop(KaonWindow window, int value);
+int KaonWindow_GetTransparent(KaonWindow window);
+KaonResult KaonWindow_SetTransparent(KaonWindow window, int value);
+int KaonWindow_GetIgnoreMouseEvents(KaonWindow window);
+KaonResult KaonWindow_SetIgnoreMouseEvents(KaonWindow window, int value);
+int KaonWindow_GetFullscreen(KaonWindow window);
+KaonResult KaonWindow_SetFullscreen(KaonWindow window, int value);
+int KaonWindow_GetMaximized(KaonWindow window);
+KaonResult KaonWindow_SetMaximized(KaonWindow window, int value);
+int KaonWindow_GetMinimized(KaonWindow window);
+KaonResult KaonWindow_SetMinimized(KaonWindow window, int value);
+
 KaonElement KaonDocument_GetDocumentElement(KaonDocument document);
 KaonElement KaonDocument_GetBody(KaonDocument document);
 KaonElement KaonDocument_GetElementById(KaonDocument document, const char *id);

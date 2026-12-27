@@ -35,6 +35,12 @@ internal static partial class Program
         app.Post(() =>
         {
             Check(main.IsVisible);
+            Check(main.ScaleFactor > 0 && main.PhysicalSize.Width > 0);
+            Check(main.FrameSize.Width >= main.Size.Width);
+            main.Title = "Native window";
+            Check(main.Title == "Native window");
+            main.Resizable = false;
+            Check(!main.Resizable);
             if (!explicitQuit)
             {
                 Window second = new(app, "Second");
@@ -62,6 +68,25 @@ internal static partial class Program
         using Window child = new(app, "Child");
         IReadOnlyList<Window> windows = app.Windows;
         Check(windows.Count == 2 && !owner.IsVisible);
+        owner.Size = new(500, 300);
+        Check(owner.Size == new SizeF(500, 300) && owner.PhysicalSize == new Size(500, 300));
+        owner.PhysicalPosition = new(-500, 100);
+        Check(owner.Position == new PointF(-500, 100));
+        owner.Title = "Application 🪟";
+        Check(owner.Title == "Application 🪟");
+        owner.MinimumSize = new(200, 100);
+        Throws<ArgumentException>(() => owner.MaximumSize = new(100, 50));
+        Throws<ArgumentException>(() => owner.Opacity = double.NaN);
+        Throws<ArgumentException>(() => owner.Size = new(-100, 50));
+        owner.MinimumSize = SizeF.Empty;
+        owner.Fullscreen = true;
+        owner.Decorated = false;
+        owner.Transparent = true;
+        owner.IgnoreMouseEvents = true;
+        owner.AlwaysOnTop = true;
+        owner.Opacity = 0.65;
+        Check(owner.Fullscreen && !owner.Decorated && owner.Transparent && owner.IgnoreMouseEvents);
+        Check(owner.AlwaysOnTop && owner.Opacity == 0.65);
         child.Owner = owner;
         Check(owner.OwnedWindows.Single() == child && child.Owner == owner);
         Throws<ArgumentException>(() => owner.Owner = child);

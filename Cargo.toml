@@ -14,10 +14,13 @@ blitz-dom = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d
 blitz-html = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false }
 blitz-traits = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false }
 blitz-shell = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["winit"] }
+anyrender = "0.16"
+peniko = "0.6"
 anyrender_vello = "0.17.0"
 keyboard-types = "0.8"
 stylo_dom = "0.26"
 winit-core = "=0.31.0-beta.5"
+dpi = "0.1"
 raw-window-handle = "0.6"
 
 [build-dependencies]

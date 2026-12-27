@@ -198,22 +198,37 @@ impl Shell {
                 .collect::<Vec<_>>()
         });
         for window in pending {
-            let (title, dom) = APP.with_borrow(|a| {
+            let (settings, dom) = APP.with_borrow(|a| {
                 let w = &a.windows[&window];
-                (w.title.clone(), w.dom.clone())
+                (w.settings.clone(), w.dom.clone())
             });
             let config = WindowConfig::with_attributes(
                 Box::new(Page { window, dom }),
-                VelloWindowRenderer::new(),
-                WindowAttributes::default().with_title(title),
+                settings.renderer(),
+                settings.attributes.clone(),
             );
             let mut view = blitz_shell::View::init(config, event_loop, &self.blitz.proxy);
             view.resume();
+            settings.apply(view.window.as_ref());
             APP.with_borrow_mut(|a| {
                 a.windows.get_mut(&window).unwrap().view.native = Some(view.window.clone());
             });
             self.handles.insert(view.window_id(), window);
             self.blitz.windows.insert(view.window_id(), view);
+        }
+        for (&id, &window) in &self.handles {
+            let renderer = APP.with_borrow_mut(|a| {
+                let w = a.windows.get_mut(&window).unwrap();
+                std::mem::take(&mut w.view.reset_renderer).then(|| w.settings.renderer())
+            });
+            let Some(view) = self.blitz.windows.get_mut(&id) else {
+                continue;
+            };
+            if let Some(renderer) = renderer {
+                view.suspend();
+                view.renderer = renderer;
+                view.resume();
+            }
         }
         desktop::sync_owners();
     }

@@ -96,7 +96,7 @@ use lifecycle::quit;
 
 struct Window {
     view: lifecycle::Presentation,
-    title: String,
+    settings: window::Settings,
     document: Handle,
     dom: Rc<RefCell<BaseDocument>>,
     state: DocumentState,
@@ -206,15 +206,17 @@ unsafe extern "C" fn create_window(
             let (Ok(title), Ok(html)) = (unsafe { utf8(title) }, unsafe { utf8(html) }) else {
                 return Handle::default();
             };
+            let settings = window::Settings::new(title);
             let mut dom = HtmlDocument::from_html(html, Default::default()).into_inner();
             let mut state = DocumentState::default();
             state.controls.initialize(&mut dom);
+            dom.set_viewport(settings.viewport());
             let id = Handle::new();
             app.windows.insert(
                 id,
                 Window {
                     view: Default::default(),
-                    title: title.to_owned(),
+                    settings,
                     document: Handle::new(),
                     dom: Rc::new(RefCell::new(dom)),
                     state,
@@ -393,3 +395,4 @@ mod page;
 mod post;
 mod selectors;
 mod text;
+mod window;

@@ -5,6 +5,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(any(windows, target_os = "macos"))]
 unsafe extern "C" {
     fn KaonDesktop_SetOwner(handle: *mut c_void, owner: *mut c_void);
+    fn KaonDesktop_SetOpacity(handle: *mut c_void, opacity: f64) -> bool;
     #[cfg(windows)]
     fn KaonDesktop_SetEnabled(handle: *mut c_void, enabled: bool);
 }
@@ -60,6 +61,22 @@ fn x11_property(
             value.is_none(),
         )
     }
+}
+
+pub(super) fn opacity(window: &dyn NativeWindow, value: f64) -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Some(raw) = handle(window) {
+        return unsafe { KaonDesktop_SetOpacity(raw, value) };
+    }
+    #[cfg(target_os = "linux")]
+    return x11_property(
+        window,
+        c"_NET_WM_WINDOW_OPACITY",
+        6,
+        Some((value * u32::MAX as f64).round() as _),
+    );
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 pub(super) fn sync_owners() {

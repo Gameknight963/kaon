@@ -28,6 +28,7 @@ pub(super) struct Presentation {
     pub owner: Handle,
     pub applied: (Option<Handle>, bool),
     pub visible: bool,
+    pub reset_renderer: bool,
     pub modal: bool,
     pub native: Option<Arc<dyn blitz_shell::Window>>,
 }

@@ -13,6 +13,15 @@ extern "C" void KaonDesktop_SetEnabled(void *handle, bool enabled)
 {
     EnableWindow(static_cast<HWND>(handle), enabled);
 }
+
+extern "C" bool KaonDesktop_SetOpacity(void *handle, double opacity)
+{
+    HWND window = static_cast<HWND>(handle);
+    LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (!(style & WS_EX_LAYERED))
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_LAYERED);
+    return SetLayeredWindowAttributes(window, 0, static_cast<BYTE>(opacity * 255 + 0.5), LWA_ALPHA) != 0;
+}
 #elif defined(__APPLE__)
 #import <AppKit/AppKit.h>
 
@@ -24,6 +33,12 @@ extern "C" void KaonDesktop_SetOwner(void *handle, void *owner)
         return;
     [window.parentWindow removeChildWindow:window];
     [parent addChildWindow:window ordered:NSWindowAbove];
+}
+
+extern "C" bool KaonDesktop_SetOpacity(void *handle, double opacity)
+{
+    [(NSView *)handle window].alphaValue = opacity;
+    return true;
 }
 #elif defined(__linux__)
 #include <dlfcn.h>

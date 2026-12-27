@@ -34,6 +34,13 @@ int main(void) {
     CHECK(KaonWindow_GetOwnedWindowCount(owner) == 1);
     CHECK(KaonWindow_GetOwnedWindow(owner, 0).Id == child.Id);
     CHECK(KaonWindow_SetOwner(owner, child) == KaonInvalidArgument);
+    KaonSize requested = {600.5f, 401};
+    CHECK(KaonWindow_SetSize(owner, requested) == KaonOk);
+    CHECK(KaonWindow_GetSize(owner).Width == requested.Width);
+    CHECK(KaonWindow_GetPhysicalSize(owner).Height == 401);
+    char title[4];
+    CHECK(KaonWindow_GetTitle(owner, title, sizeof(title)) == 5);
+    CHECK(strcmp(title, "Own") == 0);
     CHECK(KaonWindow_Show(owner) == KaonOk);
     CHECK(KaonWindow_ShowDialog(child, owner) == KaonOk);
     CHECK(KaonWindow_IsVisible(child));
