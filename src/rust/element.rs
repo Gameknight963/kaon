@@ -3,7 +3,10 @@ use blitz_dom::{LocalName, QualName, ns};
 use std::borrow::Cow;
 
 impl Handle {
-    fn element(self, lookup: impl FnOnce(&mut BaseDocument) -> Option<NodeId>) -> Element {
+    pub(super) fn element(
+        self,
+        lookup: impl FnOnce(&mut BaseDocument) -> Option<NodeId>,
+    ) -> Element {
         self.with_dom(|dom, _| lookup(dom))
             .map(|id| self.node(id))
             .unwrap_or_default()
@@ -134,17 +137,16 @@ unsafe extern "C" fn alloc_attr(element: Element, name: *const c_char) -> *mut c
 
 impl Node {
     fn edit_attribute(self, name: Outcome<&str>, value: Option<Outcome<&str>>) -> Status {
-        self.edit(|dom, id, _| {
+        self.edit(|dom, id, state| {
             let node = dom.get_node(id).ok_or(Status::InvalidHandle)?;
             if !node.is_element() {
                 return Err(Status::InvalidNodeType);
             }
             let local = attribute_name(node, name?).ok_or(Status::InvalidArgument)?;
             let name = QualName::new(None, ns!(), local);
-            match value {
-                Some(value) => dom.mutate().set_attribute(id, name, value?),
-                None => dom.mutate().clear_attribute(id, name),
-            }
+            state
+                .controls
+                .change_attribute(dom, id, name, value.transpose()?);
             Ok(())
         })
     }

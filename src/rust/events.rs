@@ -33,7 +33,8 @@ struct Listener {
 }
 
 #[derive(Default)]
-pub(super) struct Listeners {
+pub(super) struct DocumentState {
+    pub(super) controls: forms::Controls,
     nodes: HashMap<NodeId, Vec<Rc<Listener>>>,
     // Node::edit releases these after dropping the registry and DOM borrows.
     pub(super) removed: Vec<Rc<Cleanup>>,
@@ -44,8 +45,9 @@ pub(super) struct Listeners {
     roots: Vec<NodeId>,
 }
 
-impl Listeners {
+impl DocumentState {
     fn forget(&mut self, id: NodeId) {
+        self.controls.forget(id);
         if let Some(entries) = self.nodes.remove(&id) {
             self.removed
                 .extend(entries.into_iter().filter_map(|l| l.cleanup.clone()));
@@ -223,7 +225,7 @@ struct Step {
 // Only the registry owns listeners. A snapshot preserves the original path and
 // order without extending the lifetime of registrations or their user pointers.
 fn plan(
-    listeners: &Listeners,
+    listeners: &DocumentState,
     chain: &[NodeId],
     name: &str,
     native: Option<&DomEventData>,
@@ -282,7 +284,7 @@ fn dispatch(
         if app.phase == Phase::Quitting {
             return None;
         }
-        let listeners = &app.document(document).ok()?.listeners;
+        let listeners = &app.document(document).ok()?.state;
         plan(listeners, chain, name, native, init.bubbles != 0)
     }) else {
         return false;
@@ -345,6 +347,20 @@ unsafe extern "C" fn dispatch_custom(node: Node, name: *const c_char, init: *con
     })
 }
 
+pub(super) fn form_event(document: Handle, chain: &[NodeId], name: &str) -> bool {
+    dispatch(
+        document,
+        chain,
+        name,
+        Init {
+            bubbles: 1,
+            cancelable: 1,
+            ..Init::default()
+        },
+        None,
+    )
+}
+
 pub(super) struct Native(pub Handle);
 
 impl EventHandler for Native {
@@ -355,12 +371,31 @@ impl EventHandler for Native {
         doc: &mut dyn Document,
         state: &mut EventState,
     ) {
+        let control_event = matches!(
+            event.data,
+            DomEventData::Input(_)
+                | DomEventData::BeforeInput(_)
+                | DomEventData::Click(_)
+                | DomEventData::KeyDown(_)
+                | DomEventData::Blur(_)
+                | DomEventData::Ime(_)
+                | DomEventData::Reset(_)
+                | DomEventData::Submit(_)
+        );
         let Some(document) = APP.with_borrow_mut(|app| {
             let window = app.windows.get_mut(&self.0)?;
-            if window.listeners.nodes.is_empty() || !window.listeners.live(event.target) {
+            if !window.state.live(event.target) {
+                state.prevent_default();
                 return None;
             }
-            window.listeners.active = Some(event.target);
+            if control_event && !window.state.controls.before_event(&doc.inner(), event) {
+                state.prevent_default();
+                return None;
+            }
+            if window.state.nodes.is_empty() && !control_event {
+                return None;
+            }
+            window.state.active = Some(event.target);
             Some(window.document)
         }) else {
             return;
@@ -380,12 +415,25 @@ impl EventHandler for Native {
             ..Init::default()
         };
         let prevented = dispatch(document, chain, event.name(), init, Some(&event.data));
-        let removed = APP.with_borrow_mut(|app| {
-            let listeners = &mut app.windows.get_mut(&self.0).unwrap().listeners;
-            listeners.active = None;
-            !listeners.live(event.target)
+        let cancel = APP.with_borrow_mut(|app| {
+            let document = &mut app.windows.get_mut(&self.0).unwrap().state;
+            document.active = None;
+            let canceled = prevented || !document.live(event.target) || state.is_cancelled();
+            if control_event {
+                document
+                    .controls
+                    .after_event(&mut doc.inner_mut(), event, canceled)
+            } else {
+                canceled
+            }
         });
-        if prevented || removed {
+        if cancel {
+            // The driver only suppresses cancelable defaults. A composition
+            // edit is noncancelable to script, but the editor must still
+            // honor readonly/disabled. Listeners have already seen its flags.
+            if matches!(event.data, DomEventData::BeforeInput(_)) {
+                event.cancelable = true;
+            }
             state.prevent_default();
         }
     }
@@ -480,7 +528,7 @@ extern "C" fn stop_immediate(e: &Event) {
 }
 
 #[unsafe(export_name = "KaonEvent_GetType")]
-extern "C" fn get_type(e: &Event) -> *const c_char {
+pub(super) extern "C" fn get_type(e: &Event) -> *const c_char {
     e.name.as_ptr()
 }
 #[unsafe(export_name = "KaonEvent_GetTarget")]

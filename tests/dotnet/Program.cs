@@ -28,7 +28,9 @@ internal static partial class Program
     {
         try
         {
-            if (args is ["--ui"] or ["--ui-error"])
+            if (args is ["--ui-forms"])
+                UiForms();
+            else if (args is ["--ui"] or ["--ui-error"])
                 UiLoop(args[0] == "--ui-error");
             else
                 Run();
@@ -58,6 +60,7 @@ internal static partial class Program
         Document document = window.Document;
 
         Dom(document);
+        Forms(app);
         BuiltInEvents(document);
         Events(document);
         Exceptions(app, document);
@@ -138,7 +141,15 @@ internal static partial class Program
         Element target = document.CreateElement("div");
         foreach (EventInfo info in typeof(Node).GetEvents())
         {
-            string type = info.Name == nameof(Node.DoubleClick) ? "dblclick" : info.Name.ToLowerInvariant();
+            string type = info.Name switch
+            {
+                nameof(Node.DoubleClick) => "dblclick",
+                nameof(Node.Focused) => "focus",
+                nameof(Node.Blurred) => "blur",
+                nameof(Node.Resetting) => "reset",
+                nameof(Node.Submitting) => "submit",
+                _ => info.Name.ToLowerInvariant()
+            };
             int calls = 0;
             Action<Event> handler = (Event e) =>
             {

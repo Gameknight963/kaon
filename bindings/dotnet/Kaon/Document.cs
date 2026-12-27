@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Kaon;
 
 public sealed class Document
@@ -35,6 +37,24 @@ public sealed class Document
         }
     }
 
+    public Element? ActiveElement
+    {
+        get
+        {
+            CheckAlive();
+            return (Element?)Resolve(Native.KaonDocument_GetActiveElement(_handle));
+        }
+    }
+
+    /// <summary>Returns null if the ID is missing or the element has a different type.</summary>
+    public T? GetElementById<T>(string id) where T : Element => GetElementById(id) as T;
+
+    public bool TryGetElementById<T>(string id, [NotNullWhen(true)] out T? element) where T : Element
+    {
+        element = GetElementById<T>(id);
+        return element != null;
+    }
+
     public unsafe Element? GetElementById(string id)
     {
         CheckAlive();
@@ -42,11 +62,29 @@ public sealed class Document
             return (Element?)Resolve(Native.KaonDocument_GetElementById(_handle, bytes));
     }
 
+    /// <summary>Returns the first match if it is a T, otherwise null.</summary>
+    public T? QuerySelector<T>(string selector) where T : Element => QuerySelector(selector) as T;
+
     public unsafe Element? QuerySelector(string selector)
     {
         CheckAlive();
         fixed (byte* bytes = Utf8.Encode(selector, stackalloc byte[Utf8.BufferSize]))
             return (Element?)Resolve(Native.KaonDocument_QuerySelector(_handle, bytes));
+    }
+
+    public T CreateElement<T>() where T : Element
+    {
+        string tagName = typeof(T) switch
+        {
+            Type type when type == typeof(InputElement) => "input",
+            Type type when type == typeof(TextAreaElement) => "textarea",
+            Type type when type == typeof(ButtonElement) => "button",
+            Type type when type == typeof(SelectElement) => "select",
+            Type type when type == typeof(OptionElement) => "option",
+            Type type when type == typeof(FormElement) => "form",
+            _ => throw new ArgumentException("This element type needs an explicit tag name.", nameof(T))
+        };
+        return (T)CreateElement(tagName);
     }
 
     public unsafe Element CreateElement(string tagName)
@@ -81,7 +119,16 @@ public sealed class Document
 
         Node? node = Native.KaonNode_GetType(handle) switch
         {
-            NodeType.Element => new Element(this, handle),
+            NodeType.Element => Native.KaonElement_GetKind(handle) switch
+            {
+                ElementKind.Input => new InputElement(this, handle),
+                ElementKind.TextArea => new TextAreaElement(this, handle),
+                ElementKind.Button => new ButtonElement(this, handle),
+                ElementKind.Select => new SelectElement(this, handle),
+                ElementKind.Option => new OptionElement(this, handle),
+                ElementKind.Form => new FormElement(this, handle),
+                _ => new Element(this, handle)
+            },
             NodeType.Text => new Text(this, handle),
             _ => null
         };

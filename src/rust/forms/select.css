@@ -1,0 +1,45 @@
+/* Inline fallback for Blitz, which hides options and has no picker yet. */
+select {
+    display: inline-block;
+    min-width: 6em;
+    min-height: 1.6em;
+    border: 1px solid #999;
+    border-radius: 2px;
+    background-color: white;
+    color: black;
+    vertical-align: middle;
+    cursor: pointer;
+}
+select:focus {
+    outline: 2px solid #4d90fe;
+}
+select optgroup {
+    display: block;
+}
+select option {
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+select option:checked,
+select:open option,
+select[multiple] option,
+select[size]:not([size="1"]):not([size="0"]) option {
+    display: block;
+}
+select:open option:checked,
+select[multiple] option:checked,
+select[size]:not([size="1"]):not([size="0"]) option:checked {
+    background-color: #235ac4;
+    color: white;
+}
+select:open option:hover,
+select[multiple] option:hover {
+    background-color: #dce8ff;
+    color: black;
+}
+select:disabled,
+select option[disabled],
+select optgroup[disabled] option {
+    color: #777;
+    cursor: default;
+}

@@ -6,7 +6,7 @@ use winit_core::event::WindowEvent;
 use winit_core::event_loop::ActiveEventLoop;
 use winit_core::window::WindowId;
 
-struct Page {
+pub(super) struct Page {
     window: Handle,
     dom: Rc<RefCell<BaseDocument>>,
 }
@@ -25,6 +25,14 @@ impl Drop for Page {
 }
 
 impl Page {
+    #[cfg(test)]
+    pub(super) fn for_test(window: Handle) -> Self {
+        Self {
+            window,
+            dom: APP.with_borrow(|a| a.windows[&window].dom.clone()),
+        }
+    }
+
     fn drive(&mut self, event: Option<UiEvent>) {
         let mut driver = EventDriver::new(&mut self.dom, events::Native(self.window));
         if let Some(event) = event {
@@ -34,7 +42,7 @@ impl Page {
         }
         APP.with_borrow_mut(|app| {
             if let Some(window) = app.windows.get_mut(&self.window) {
-                window.listeners.finish(&mut self.dom.borrow_mut());
+                window.state.finish(&mut self.dom.borrow_mut());
             }
         });
     }
@@ -136,10 +144,7 @@ fn click_can_replace_its_target_and_close_invalidates_handles() {
     let doc = get_document(window);
     let button = unsafe { find(doc, c"b".as_ptr()) };
     let span = unsafe { find(doc, c"s".as_ptr()) };
-    let mut page = Page {
-        window,
-        dom: APP.with_borrow(|a| a.windows[&window].dom.clone()),
-    };
+    let mut page = Page::for_test(window);
     let listener = unsafe {
         events::add(
             button,
@@ -271,7 +276,7 @@ extern "C" fn run(id: Handle) -> Status {
 }
 
 #[cfg(test)]
-fn click(page: &mut Page, node: Node) {
+pub(super) fn click(page: &mut Page, node: Node) {
     use blitz_traits::events::{
         BlitzPointerEvent, BlitzPointerId, EventDispatchSource, PointerCoords,
     };
@@ -316,10 +321,7 @@ fn prevent_default_blocks_checkbox_toggle() {
             c"<input type='checkbox' id='box'>".as_ptr(),
         )
     };
-    let mut page = Page {
-        window,
-        dom: APP.with_borrow(|a| a.windows[&window].dom.clone()),
-    };
+    let mut page = Page::for_test(window);
     let node = unsafe { find(get_document(window), c"box".as_ptr()) };
     let checked = || {
         node.read(|_, n| n.element_data()?.checkbox_input_checked())

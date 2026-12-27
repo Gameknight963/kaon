@@ -4,7 +4,11 @@ using System.Text;
 
 namespace Kaon;
 
-internal enum StringProperty { Text, TagName, Attribute }
+internal enum StringProperty
+{
+    Text, TagName, Attribute,
+    InputValue, InputDefaultValue, TextAreaValue, TextAreaDefaultValue, SelectValue, OptionValue
+}
 
 internal static unsafe class Utf8
 {
@@ -35,6 +39,12 @@ internal static unsafe class Utf8
             StringProperty.Text => Native.KaonNode_GetText(node, buffer, size),
             StringProperty.TagName => Native.KaonElement_GetTagName(node, buffer, size),
             StringProperty.Attribute => Native.KaonElement_GetAttribute(node, name, buffer, size),
+            StringProperty.InputValue => Native.KaonInputElement_GetValue(node, buffer, size),
+            StringProperty.InputDefaultValue => Native.KaonInputElement_GetDefaultValue(node, buffer, size),
+            StringProperty.TextAreaValue => Native.KaonTextAreaElement_GetValue(node, buffer, size),
+            StringProperty.TextAreaDefaultValue => Native.KaonTextAreaElement_GetDefaultValue(node, buffer, size),
+            StringProperty.SelectValue => Native.KaonSelectElement_GetValue(node, buffer, size),
+            StringProperty.OptionValue => Native.KaonOptionElement_GetValue(node, buffer, size),
             _ => throw new ArgumentOutOfRangeException(nameof(property))
         };
 

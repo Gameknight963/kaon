@@ -1,6 +1,6 @@
 namespace Kaon;
 
-public sealed class Element : Node
+public class Element : Node
 {
     internal Element(Document document, NodeHandle handle) : base(document, handle, NodeType.Element) { }
 
@@ -13,6 +13,21 @@ public sealed class Element : Node
                 ?? throw new InvalidOperationException("Could not read tag name.");
         }
     }
+
+    public void Focus()
+    {
+        OwnerDocument.Application.CheckThread();
+        Native.KaonElement_Focus(Handle).Check();
+    }
+
+    public void Blur()
+    {
+        OwnerDocument.Application.CheckThread();
+        Native.KaonElement_Blur(Handle).Check();
+    }
+
+    /// <summary>Returns the first match if it is a T, otherwise null.</summary>
+    public T? QuerySelector<T>(string selector) where T : Element => QuerySelector(selector) as T;
 
     public unsafe Element? QuerySelector(string selector)
     {

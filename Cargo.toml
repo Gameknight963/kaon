@@ -15,4 +15,6 @@ blitz-html = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6
 blitz-traits = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false }
 blitz-shell = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["winit"] }
 anyrender_vello = "0.17.0"
+keyboard-types = "0.8"
+stylo_dom = "0.26"
 winit-core = "=0.31.0-beta.5"

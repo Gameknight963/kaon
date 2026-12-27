@@ -290,13 +290,13 @@ public partial class Node
         remove => Unsubscribe("compositionend", value);
     }
 
-    public event Action<FocusEvent> Focus
+    public event Action<FocusEvent> Focused
     {
         add => Subscribe("focus", value);
         remove => Unsubscribe("focus", value);
     }
 
-    public event Action<FocusEvent> Blur
+    public event Action<FocusEvent> Blurred
     {
         add => Subscribe("blur", value);
         remove => Unsubscribe("blur", value);
@@ -386,13 +386,13 @@ public partial class Node
         remove => Unsubscribe("transitioncancel", value);
     }
 
-    public event Action<Event> Submit
+    public event Action<Event> Submitting
     {
         add => Subscribe("submit", value);
         remove => Unsubscribe("submit", value);
     }
 
-    public event Action<Event> Reset
+    public event Action<Event> Resetting
     {
         add => Subscribe("reset", value);
         remove => Unsubscribe("reset", value);

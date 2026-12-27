@@ -27,27 +27,40 @@ unsafe extern "C" fn set_text_n(node: Node, text: *const c_char, length: usize) 
 }
 
 fn replace_text(node: Node, text: Outcome<&str>) -> Status {
-    node.edit(|dom, id, listeners| {
+    node.edit(|dom, id, state| {
         let text = text?;
         if dom.get_node(id).unwrap().is_text_node() {
             dom.mutate().set_node_text(id, text);
+            state
+                .controls
+                .children_changed(dom, dom.get_node(id).unwrap().parent);
             return Ok(());
         }
-        let children = dom.mutate().child_ids(id);
-        for child in children {
-            listeners.destroy(dom, child);
-        }
-        if !text.is_empty() {
-            let mut edit = dom.mutate();
-            let child = edit.create_text_node(text);
-            edit.append_children(id, &[child]);
-        }
+        replace_children(dom, id, state, text);
         Ok(())
     })
 }
 
+pub(super) fn replace_children(
+    dom: &mut BaseDocument,
+    id: NodeId,
+    state: &mut DocumentState,
+    text: &str,
+) {
+    let children = dom.mutate().child_ids(id);
+    for child in children {
+        state.destroy(dom, child);
+    }
+    if !text.is_empty() {
+        let mut edit = dom.mutate();
+        let child = edit.create_text_node(text);
+        edit.append_children(id, &[child]);
+    }
+    state.controls.children_changed(dom, Some(id));
+}
+
 // Borrow the common single-string cases and let Blitz join mixed content.
-fn content(n: &blitz_dom::Node) -> Cow<'_, str> {
+pub(super) fn content(n: &blitz_dom::Node) -> Cow<'_, str> {
     if let Some(text) = n.text_data() {
         return Cow::Borrowed(&text.content);
     }

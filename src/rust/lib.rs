@@ -69,13 +69,13 @@ unsafe fn utf8<'a>(ptr: *const c_char) -> Outcome<&'a str> {
         .map_err(|_| Status::InvalidArgument)
 }
 
-use events::Listeners;
+use events::DocumentState;
 
 struct Window {
     title: String,
     document: Handle,
     dom: Rc<RefCell<BaseDocument>>,
-    listeners: Listeners,
+    state: DocumentState,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -196,7 +196,9 @@ unsafe extern "C" fn create_window(
             let (Ok(title), Ok(html)) = (unsafe { utf8(title) }, unsafe { utf8(html) }) else {
                 return Handle::default();
             };
-            let dom = HtmlDocument::from_html(html, Default::default()).into_inner();
+            let mut dom = HtmlDocument::from_html(html, Default::default()).into_inner();
+            let mut state = DocumentState::default();
+            state.controls.initialize(&mut dom);
             let id = Handle::new();
             app.windows.insert(
                 id,
@@ -204,7 +206,7 @@ unsafe extern "C" fn create_window(
                     title: title.to_owned(),
                     document: Handle::new(),
                     dom: Rc::new(RefCell::new(dom)),
-                    listeners: Listeners::default(),
+                    state,
                 },
             );
             id
@@ -242,12 +244,15 @@ enum NodeType {
 }
 
 impl Handle {
-    fn with_dom<T>(self, f: impl FnOnce(&mut BaseDocument, &Listeners) -> Option<T>) -> Option<T> {
+    fn with_dom<T>(
+        self,
+        f: impl FnOnce(&mut BaseDocument, &DocumentState) -> Option<T>,
+    ) -> Option<T> {
         boundary(|| {
             APP.with_borrow_mut(|app| {
                 let window = app.document(self).ok()?;
                 let mut dom = window.dom.try_borrow_mut().ok()?;
-                f(&mut dom, &window.listeners)
+                f(&mut dom, &window.state)
             })
         })
     }
@@ -261,24 +266,24 @@ impl Handle {
 }
 
 impl Node {
-    fn resolve(self, dom: &BaseDocument, listeners: &Listeners) -> Outcome<NodeId> {
+    fn resolve(self, dom: &BaseDocument, state: &DocumentState) -> Outcome<NodeId> {
         let id = NodeId::from_u64(self.id);
         dom.get_node(id)
-            .filter(|n| listeners.live(id) && (n.is_element() || n.is_text_node()))
+            .filter(|n| state.live(id) && (n.is_element() || n.is_text_node()))
             .ok_or(Status::InvalidHandle)?;
         Ok(id)
     }
 
     fn read<T>(self, f: impl FnOnce(&BaseDocument, &blitz_dom::Node) -> Option<T>) -> Option<T> {
-        self.document.with_dom(|dom, listeners| {
-            let id = self.resolve(dom, listeners).ok()?;
+        self.document.with_dom(|dom, state| {
+            let id = self.resolve(dom, state).ok()?;
             f(dom, dom.get_node(id)?)
         })
     }
 
     fn edit(
         self,
-        f: impl FnOnce(&mut BaseDocument, NodeId, &mut Listeners) -> Outcome<()>,
+        f: impl FnOnce(&mut BaseDocument, NodeId, &mut DocumentState) -> Outcome<()>,
     ) -> Status {
         status(|| {
             let (result, removed) = APP.with_borrow_mut(|app| {
@@ -287,9 +292,9 @@ impl Node {
                     .dom
                     .try_borrow_mut()
                     .map_err(|_| Status::InvalidState)?;
-                let id = self.resolve(&dom, &window.listeners)?;
-                let result = f(&mut dom, id, &mut window.listeners);
-                Ok((result, std::mem::take(&mut window.listeners.removed)))
+                let id = self.resolve(&dom, &window.state)?;
+                let result = f(&mut dom, id, &mut window.state);
+                Ok((result, std::mem::take(&mut window.state.removed)))
             })?;
             drop(removed);
             result
@@ -334,45 +339,56 @@ extern "C" fn parent(node: Node) -> Node {
 
 #[unsafe(export_name = "KaonNode_Remove")]
 extern "C" fn detach(node: Node) -> Status {
-    node.edit(|dom, id, _| {
+    node.edit(|dom, id, state| {
         if dom.root_element().id == id {
             return Err(Status::InvalidArgument);
         }
+        let parent = dom.get_node(id).unwrap().parent;
         dom.mutate().remove_node(id);
+        state.controls.children_changed(dom, parent);
         Ok(())
     })
 }
 
 #[unsafe(export_name = "KaonNode_Destroy")]
 extern "C" fn destroy_node(node: Node) -> Status {
-    node.edit(|dom, id, listeners| {
+    node.edit(|dom, id, state| {
         if dom.root_element().id == id {
             return Err(Status::InvalidArgument);
         }
-        listeners.destroy(dom, id);
+        let parent = dom.get_node(id).unwrap().parent;
+        state.destroy(dom, id);
+        state.controls.children_changed(dom, parent);
         Ok(())
     })
 }
 
 #[unsafe(export_name = "KaonNode_AppendChild")]
 extern "C" fn append(parent: Node, child: Node) -> Status {
-    parent.edit(|dom, id, listeners| {
+    parent.edit(|dom, id, state| {
         if parent.document != child.document {
             return Err(Status::InvalidArgument);
         }
-        let child = child.resolve(dom, listeners)?;
+        let child = child.resolve(dom, state)?;
         if !dom.get_node(id).unwrap().is_element() {
             return Err(Status::InvalidNodeType);
         }
         if dom.root_element().id == child || dom.node_chain(id).contains(&child) {
             return Err(Status::InvalidArgument);
         }
+        let previous = dom.get_node(child).unwrap().parent;
         dom.mutate().append_children(id, &[child]);
+        if previous != Some(id) {
+            state.controls.children_changed(dom, previous);
+        }
+        state.controls.children_changed(dom, Some(id));
+        forms::inserted(dom, child);
         Ok(())
     })
 }
 mod element;
 mod events;
+mod forms;
 mod page;
 mod post;
 mod text;

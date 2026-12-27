@@ -101,43 +101,58 @@ public sealed class Application : IDisposable
     }
 
     // Each nested dispatch has its own exception boundary and borrowed data.
-    private sealed class DispatchFrame
+    private sealed class DispatchFrame : IDisposable
     {
+        private readonly Application _application;
+        private readonly DispatchFrame? _previous;
         public GCHandle Payload;
         public ExceptionDispatchInfo? Failure;
+
+        public DispatchFrame(Application application)
+        {
+            _application = application;
+            _previous = application._dispatch;
+            application._dispatch = this;
+        }
+
+        public bool Complete(Result result)
+        {
+            Failure?.Throw();
+            if (result == Result.DefaultPrevented)
+                return false;
+            result.Check();
+            return true;
+        }
+
+        public void Dispose()
+        {
+            _application._dispatch = _previous;
+            if (Payload.IsAllocated)
+                Payload.Free();
+        }
     }
 
     internal unsafe bool Dispatch(Node target, string type, object? data, bool bubbles, bool cancelable)
     {
         CheckAlive();
         ArgumentException.ThrowIfNullOrEmpty(type);
-        DispatchFrame? previous = _dispatch;
-        DispatchFrame frame = new();
-        _dispatch = frame;
-        try
+        using DispatchFrame frame = new(this);
+        EventInit init = new() { Bubbles = bubbles ? 1 : 0, Cancelable = cancelable ? 1 : 0 };
+        if (data != null)
         {
-            EventInit init = new() { Bubbles = bubbles ? 1 : 0, Cancelable = cancelable ? 1 : 0 };
-            if (data != null)
-            {
-                frame.Payload = GCHandle.Alloc(data);
-                init.Data = GCHandle.ToIntPtr(frame.Payload).ToPointer();
-            }
+            frame.Payload = GCHandle.Alloc(data);
+            init.Data = GCHandle.ToIntPtr(frame.Payload).ToPointer();
+        }
 
-            Result result;
-            fixed (byte* name = Utf8.Encode(type, stackalloc byte[Utf8.BufferSize]))
-                result = Native.KaonNode_DispatchEvent(target.Handle, name, &init);
-            frame.Failure?.Throw();
-            if (result == Result.DefaultPrevented)
-                return false;
-            result.Check();
-            return true;
-        }
-        finally
-        {
-            _dispatch = previous;
-            if (frame.Payload.IsAllocated)
-                frame.Payload.Free();
-        }
+        fixed (byte* name = Utf8.Encode(type, stackalloc byte[Utf8.BufferSize]))
+            return frame.Complete(Native.KaonNode_DispatchEvent(target.Handle, name, &init));
+    }
+
+    internal unsafe bool DispatchForm(FormElement form, delegate*<NodeHandle, Result> action)
+    {
+        CheckAlive();
+        using DispatchFrame frame = new(this);
+        return frame.Complete(action(form.Handle));
     }
 
     internal unsafe object? GetPayload(KaonEvent* e)

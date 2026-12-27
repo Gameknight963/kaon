@@ -38,7 +38,7 @@ set_target_properties(counter PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${artifacts}"
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(test IN ITEMS text events)
+    foreach(test IN ITEMS text events forms)
         add_executable(kaon_${test}_test tests/${test}.c)
         target_compile_features(kaon_${test}_test PRIVATE c_std_11)
         target_link_libraries(kaon_${test}_test PRIVATE Kaon::Kaon)
@@ -82,7 +82,8 @@ if(KAON_BUILD_DOTNET)
         if(KAON_TEST_GUI)
             add_test(NAME kaon_dotnet_ui COMMAND "${DOTNET}" "${dotnet_tests}" --ui)
             add_test(NAME kaon_dotnet_ui_error COMMAND "${DOTNET}" "${dotnet_tests}" --ui-error)
-            set_tests_properties(kaon_dotnet_ui kaon_dotnet_ui_error PROPERTIES TIMEOUT 30)
+            add_test(NAME kaon_dotnet_ui_forms COMMAND "${DOTNET}" "${dotnet_tests}" --ui-forms)
+            set_tests_properties(kaon_dotnet_ui kaon_dotnet_ui_error kaon_dotnet_ui_forms PROPERTIES TIMEOUT 30)
         endif()
     endif()
     add_custom_target(kaon_dotnet ALL

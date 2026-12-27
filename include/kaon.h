@@ -24,6 +24,17 @@ typedef enum KaonNodeType {
     KaonNodeType_Text = 3
 } KaonNodeType;
 
+typedef enum KaonElementKind {
+    KaonElementKind_Invalid = 0,
+    KaonElementKind_Generic,
+    KaonElementKind_Input,
+    KaonElementKind_TextArea,
+    KaonElementKind_Button,
+    KaonElementKind_Select,
+    KaonElementKind_Option,
+    KaonElementKind_Form
+} KaonElementKind;
+
 typedef enum KaonResult {
     KaonOk = 0,
     KaonInvalidHandle,
@@ -107,6 +118,85 @@ size_t KaonElement_GetAttribute(KaonElement element, const char *name, char *buf
 char *KaonElement_GetAttributeAlloc(KaonElement element, const char *name);
 KaonResult KaonElement_SetAttribute(KaonElement element, const char *name, const char *value);
 KaonResult KaonElement_RemoveAttribute(KaonElement element, const char *name);
+
+/* Specialized APIs accept the same handle as KaonElement. They validate
+ * the HTML tag at runtime and return KaonInvalidNodeType for a mismatch.
+ * A change to an input's type does not change its kind or its identity. */
+KaonElementKind KaonElement_GetKind(KaonElement element);
+KaonElement KaonDocument_GetActiveElement(KaonDocument document);
+KaonResult KaonElement_Focus(KaonElement element);
+KaonResult KaonElement_Blur(KaonElement element);
+
+/* Returns zero when the control has no form owner. Disabled and read-only
+ * are boolean attributes, so presence (including an empty value) is true. */
+KaonElement KaonFormControl_GetForm(KaonElement element);
+KaonResult KaonFormControl_GetDisabled(KaonElement element, int *disabled);
+KaonResult KaonFormControl_SetDisabled(KaonElement element, int disabled);
+KaonResult KaonTextControl_GetReadOnly(KaonElement element, int *readOnly);
+KaonResult KaonTextControl_SetReadOnly(KaonElement element, int readOnly);
+
+/* Value and checkedness are live state. Defaults reflect markup and are
+ * restored by reset. Writing a property does not fire input or change.
+ * String getters follow the GetText and GetTextAlloc ownership rules. */
+size_t KaonInputElement_GetValue(KaonElement element, char *buffer, size_t capacity);
+char *KaonInputElement_GetValueAlloc(KaonElement element);
+KaonResult KaonInputElement_SetValue(KaonElement element, const char *value);
+size_t KaonInputElement_GetDefaultValue(KaonElement element, char *buffer, size_t capacity);
+char *KaonInputElement_GetDefaultValueAlloc(KaonElement element);
+KaonResult KaonInputElement_SetDefaultValue(KaonElement element, const char *value);
+
+size_t KaonTextAreaElement_GetValue(KaonElement element, char *buffer, size_t capacity);
+char *KaonTextAreaElement_GetValueAlloc(KaonElement element);
+KaonResult KaonTextAreaElement_SetValue(KaonElement element, const char *value);
+size_t KaonTextAreaElement_GetDefaultValue(KaonElement element, char *buffer, size_t capacity);
+char *KaonTextAreaElement_GetDefaultValueAlloc(KaonElement element);
+KaonResult KaonTextAreaElement_SetDefaultValue(KaonElement element, const char *value);
+
+size_t KaonSelectElement_GetValue(KaonElement element, char *buffer, size_t capacity);
+char *KaonSelectElement_GetValueAlloc(KaonElement element);
+KaonResult KaonSelectElement_SetValue(KaonElement element, const char *value);
+
+size_t KaonOptionElement_GetValue(KaonElement element, char *buffer, size_t capacity);
+char *KaonOptionElement_GetValueAlloc(KaonElement element);
+KaonResult KaonOptionElement_SetValue(KaonElement element, const char *value);
+
+/* Checkedness is available on checkbox and radio inputs. */
+KaonResult KaonInputElement_GetChecked(KaonElement element, int *checked);
+KaonResult KaonInputElement_SetChecked(KaonElement element, int checked);
+KaonResult KaonInputElement_GetDefaultChecked(KaonElement element, int *checked);
+KaonResult KaonInputElement_SetDefaultChecked(KaonElement element, int checked);
+
+/* Half-open selection in UTF-8 bytes or UTF-16 code units. Applies to
+ * text, search, tel, url, password and textarea. Offsets beyond the end
+ * clamp to the length. Splitting a Unicode scalar is invalid. */
+typedef enum KaonTextUnit {
+    KaonTextUnit_Utf8,
+    KaonTextUnit_Utf16
+} KaonTextUnit;
+
+KaonResult KaonTextControl_GetSelection(KaonElement element, KaonTextUnit unit, size_t *start, size_t *end);
+KaonResult KaonTextControl_SetSelectionRange(KaonElement element, KaonTextUnit unit, size_t start, size_t end);
+KaonResult KaonTextControl_SelectAll(KaonElement element);
+
+/* Options are in tree order, including those in optgroups. SelectedIndex
+ * is -1 for no selection. Setting an unmatched index or value clears it. */
+KaonResult KaonSelectElement_GetLength(KaonElement element, int *length);
+KaonElement KaonSelectElement_GetOption(KaonElement element, int index);
+KaonResult KaonSelectElement_GetSelectedIndex(KaonElement element, int *index);
+KaonResult KaonSelectElement_SetSelectedIndex(KaonElement element, int index);
+KaonResult KaonSelectElement_GetMultiple(KaonElement element, int *multiple);
+KaonResult KaonSelectElement_SetMultiple(KaonElement element, int multiple);
+KaonResult KaonOptionElement_GetSelected(KaonElement element, int *selected);
+KaonResult KaonOptionElement_SetSelected(KaonElement element, int selected);
+KaonResult KaonOptionElement_GetDefaultSelected(KaonElement element, int *selected);
+KaonResult KaonOptionElement_SetDefaultSelected(KaonElement element, int selected);
+
+/* Reset and RequestSubmit dispatch a bubbling, cancelable event before
+ * their default action and return KaonDefaultPrevented if canceled.
+ * Submit invokes Blitz's submission path directly, without a submit event. */
+KaonResult KaonFormElement_Reset(KaonElement element);
+KaonResult KaonFormElement_RequestSubmit(KaonElement element);
+KaonResult KaonFormElement_Submit(KaonElement element);
 
 /* Remove detaches without destroying. AppendChild moves an existing subtree
  * under an element in the same document. Destroy invalidates every handle
