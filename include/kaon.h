@@ -13,6 +13,7 @@ extern "C" {
  * and NUL-terminated unless an explicit byte length is supplied. */
 typedef struct KaonApplication { uint64_t Id; } KaonApplication;
 typedef struct KaonWindow { uint64_t Id; } KaonWindow;
+typedef struct KaonImage { uint64_t Id; } KaonImage;
 typedef struct KaonDocument { uint64_t Id; } KaonDocument;
 typedef struct KaonNode { KaonDocument Document; uint64_t Id; } KaonNode;
 /* Element APIs validate the node type at runtime. */
@@ -102,6 +103,21 @@ KaonWindow KaonWindow_GetOwner(KaonWindow window);
 KaonResult KaonWindow_SetOwner(KaonWindow window, KaonWindow owner);
 KaonResult KaonWindow_Close(KaonWindow window);
 KaonResult KaonWindow_Destroy(KaonWindow window);
+
+/* Immutable, thread-safe images. Each creation, Retain and GetIcon returns
+ * a separate handle to release. SetIcon keeps a reference and accepts zero
+ * to reset. Decoders support PNG, BMP and ICO. RGBA uses packed RGBA8 rows. */
+KaonImage KaonImage_FromBytes(const uint8_t *data, size_t length);
+KaonImage KaonImage_FromFile(const char *path);
+KaonImage KaonImage_FromRgba(const uint8_t *data, size_t length, uint32_t width, uint32_t height);
+KaonImage KaonImage_Retain(KaonImage image);
+KaonResult KaonImage_Release(KaonImage image);
+uint32_t KaonImage_GetWidth(KaonImage image);
+uint32_t KaonImage_GetHeight(KaonImage image);
+/* Returns required bytes or SIZE_MAX for an invalid handle. No partial copies. */
+size_t KaonImage_CopyRgba(KaonImage image, uint8_t *buffer, size_t capacity);
+KaonImage KaonWindow_GetIcon(KaonWindow window);
+KaonResult KaonWindow_SetIcon(KaonWindow window, KaonImage image);
 
 /* Size is the client area. FrameSize includes native decorations. Physical
  * values are pixels. Before presentation scale is 1 and frame equals client.

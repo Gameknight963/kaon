@@ -34,6 +34,14 @@ int main(void) {
     CHECK(KaonWindow_GetOwnedWindowCount(owner) == 1);
     CHECK(KaonWindow_GetOwnedWindow(owner, 0).Id == child.Id);
     CHECK(KaonWindow_SetOwner(owner, child) == KaonInvalidArgument);
+    uint8_t pixels[] = {15, 42, 33, 255};
+    KaonImage icon = KaonImage_FromRgba(pixels, sizeof(pixels), 1, 1);
+    CHECK(icon.Id && KaonWindow_SetIcon(child, icon) == KaonOk);
+    CHECK(KaonImage_Release(icon) == KaonOk);
+    KaonImage retained = KaonWindow_GetIcon(child);
+    CHECK(retained.Id && KaonImage_GetWidth(retained) == 1);
+    CHECK(KaonImage_CopyRgba(retained, NULL, 0) == sizeof(pixels));
+    CHECK(KaonImage_Release(retained) == KaonOk);
     KaonSize requested = {600.5f, 401};
     CHECK(KaonWindow_SetSize(owner, requested) == KaonOk);
     CHECK(KaonWindow_GetSize(owner).Width == requested.Width);

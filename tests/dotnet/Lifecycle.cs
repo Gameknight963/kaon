@@ -37,6 +37,8 @@ internal static partial class Program
             Check(main.IsVisible);
             Check(main.ScaleFactor > 0 && main.PhysicalSize.Width > 0);
             Check(main.FrameSize.Width >= main.Size.Width);
+            using Image icon = Image.FromRgba(new byte[16 * 16 * 4], 16, 16);
+            main.Icon = icon;
             main.Title = "Native window";
             Check(main.Title == "Native window");
             main.Resizable = false;
@@ -68,6 +70,19 @@ internal static partial class Program
         using Window child = new(app, "Child");
         IReadOnlyList<Window> windows = app.Windows;
         Check(windows.Count == 2 && !owner.IsVisible);
+        byte[] rgba = [15, 42, 33, 255];
+        using Image image = Image.FromRgba(rgba, 1, 1);
+        owner.Icon = image;
+        image.Dispose();
+        Throws<ObjectDisposedException>(() => owner.Icon = image);
+        using Image copy = owner.Icon!;
+        owner.Icon = null;
+        Check(copy.Size == new Size(1, 1) && owner.Icon == null);
+        byte[] pixels = new byte[4];
+        copy.CopyRgba(pixels);
+        Check(pixels.SequenceEqual(rgba));
+        Throws<InvalidDataException>(() => Image.FromBytes(rgba));
+        Throws<ArgumentException>(() => Image.FromRgba(rgba, 2, 1));
         owner.Size = new(500, 300);
         Check(owner.Size == new SizeF(500, 300) && owner.PhysicalSize == new Size(500, 300));
         owner.PhysicalPosition = new(-500, 100);

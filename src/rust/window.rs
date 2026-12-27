@@ -9,6 +9,7 @@ pub(super) struct Settings {
     minimized: bool,
     ignore_mouse: bool,
     opacity: f64,
+    pub icon: Option<std::sync::Arc<winit_core::icon::RgbaIcon>>,
 }
 
 impl Settings {
@@ -20,6 +21,7 @@ impl Settings {
             minimized: false,
             ignore_mouse: false,
             opacity: 1.,
+            icon: None,
         }
     }
 

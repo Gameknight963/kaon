@@ -391,6 +391,7 @@ mod desktop;
 mod element;
 mod events;
 mod forms;
+mod images;
 mod page;
 mod post;
 mod selectors;

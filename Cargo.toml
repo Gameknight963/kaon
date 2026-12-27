@@ -20,6 +20,7 @@ anyrender_vello = "0.17.0"
 keyboard-types = "0.8"
 stylo_dom = "0.26"
 winit-core = "=0.31.0-beta.5"
+image = { version = "0.25", default-features = false, features = ["png", "ico", "bmp"] }
 dpi = "0.1"
 raw-window-handle = "0.6"
 

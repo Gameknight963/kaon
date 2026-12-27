@@ -1144,6 +1144,7 @@ dependencies = [
  "byteorder-lite",
  "moxcms",
  "num-traits",
+ "png",
 ]
 
 [[package]]
@@ -1273,6 +1274,7 @@ dependencies = [
  "blitz-traits",
  "cc",
  "dpi",
+ "image",
  "keyboard-types",
  "peniko",
  "raw-window-handle",
