@@ -8,6 +8,7 @@
   <ItemGroup>
     <EmbeddedResource Include="pages/**/*" LogicalName="%(Identity)" WithCulture="false" />
     <None Update="pages/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../examples/swatchbook-csharp/Kaon.Swatchbook.csproj" />
     <ProjectReference Include="../../bindings/dotnet/Kaon/Kaon.csproj" />
   </ItemGroup>
 </Project>

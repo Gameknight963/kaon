@@ -2,6 +2,7 @@
   <Project Path="bindings/dotnet/Kaon/Kaon.csproj" />
   <Project Path="examples/counter-csharp/Kaon.Counter.csproj" />
   <Project Path="examples/forms-csharp/Kaon.Forms.csproj" />
+  <Project Path="examples/swatchbook-csharp/Kaon.Swatchbook.csproj" />
   <Project Path="examples/todo-csharp/Kaon.Todo.csproj" />
   <Project Path="tests/dotnet/Kaon.Tests.csproj" />
 </Solution>

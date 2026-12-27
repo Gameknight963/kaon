@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f7f6f0; color: #23251f; font: 15px sans-serif; }
+header, .brand, nav, .controls, .actions { display: flex; align-items: center; }
+header { app-region: drag; height: 56px; padding-left: 24px; border-bottom: 1px solid #dcdcd2; }
+.brand { font-size: 16px; font-weight: bold; gap: 10px; }
+i { width: 15px; height: 15px; background: #ff6039; border-radius: 50%; }
+button, a { app-region: no-drag; color: inherit; cursor: pointer; text-decoration: none; }
+button { font: inherit; background: transparent; border: 0; }
+nav { margin-left: 28px; gap: 3px; }
+.controls { margin-left: auto; margin-right: 10px; }
+header button { width: 40px; height: 36px; font: 22px sans-serif; border-radius: 6px; }
+button:hover, .card:hover { background: #e7e7de; }
+button:disabled { color: #b6b6aa; background: transparent; cursor: default; }
+#close:hover { color: white; background: #c34332; }
+main { margin: 0 auto; padding: 36px 40px 24px; max-width: 1080px; }
+.label { font: bold 12px monospace; color: #696b62; margin: 0; letter-spacing: 1px; }
+a.label:hover { color: #bd3f1e; }
+h1 { font: bold 42px sans-serif; letter-spacing: -1.4px; margin: 6px 0 24px; }
+#gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.card { padding: 10px; background: white; border: 1px solid #deded6; border-radius: 14px; }
+.strip, #colors { display: flex; }
+.strip { height: 115px; overflow: hidden; border-radius: 7px; }
+.strip div { flex: 1; }
+.caption { margin: 12px 5px 4px; font-size: 16px; font-weight: bold; }
+.hint { margin: 24px 0 0; font-size: 13px; color: #696b62; }
+#colors { gap: 8px; }
+.swatch { flex: 1; padding: 6px; border-radius: 12px; font: 14px monospace; }
+.swatch div { height: 260px; margin-bottom: 14px; border-radius: 8px; }
+form { padding: 24px; }
+#preview { height: 78px; border-radius: 10px; margin-bottom: 20px; }
+label { display: block; margin-bottom: 5px; }
+input { width: 100%; padding: 10px; background: white; border: 1px solid #bcbeb4; border-radius: 6px; font: 18px monospace; }
+.actions { margin-top: 20px; gap: 10px; justify-content: flex-end; }
+.actions button { padding: 10px 20px; border-radius: 7px; }
+#apply { color: white; background: #252620; }
+#apply:disabled { background: #aaa; }
