@@ -55,6 +55,7 @@ typedef enum KaonLifecycleEvent {
     KaonLifecycleEvent_Closed,
     KaonLifecycleEvent_Exited,
     KaonLifecycleEvent_Hidden,
+    KaonLifecycleEvent_DocumentLoaded
 } KaonLifecycleEvent;
 
 /* Return nonzero to cancel Quitting or Closing. The window is zero for
@@ -113,6 +114,25 @@ typedef void (*KaonResourceProviderFn)(const char *path, KaonResourceResponse *r
 KaonResult KaonApplication_SetResourceProvider(KaonApplication app, KaonResourceProviderFn provider, void *user);
 KaonResult KaonApplication_SetResourceDirectory(KaonApplication app, const char *path);
 KaonResult KaonResourceResponse_SetBytes(KaonResourceResponse *response, const uint8_t *bytes, size_t length);
+
+/* A full load invalidates the old document and raises DocumentLoaded.
+ * LoadHtml accepts trusted markup and an optional absolute file: or app: base.
+ * LoadFile resolves relative paths against the process working directory.
+ * Navigate resolves a local URL against the current document. */
+KaonResult KaonWindow_LoadHtml(KaonWindow window, const char *html, const char *baseUrl);
+KaonResult KaonWindow_LoadFile(KaonWindow window, const char *path);
+KaonResult KaonWindow_Navigate(KaonWindow window, const char *url);
+char *KaonWindow_GetUrlAlloc(KaonWindow window);
+size_t KaonWindow_GetUrl(KaonWindow window, char *buffer, size_t capacity);
+int KaonWindow_CanGoBack(KaonWindow window);
+int KaonWindow_CanGoForward(KaonWindow window);
+KaonResult KaonWindow_GoBack(KaonWindow window);
+KaonResult KaonWindow_GoForward(KaonWindow window);
+KaonResult KaonWindow_Reload(KaonWindow window);
+/* Invoked after the DOM click unless prevented. Return nonzero to handle
+ * the resolved link. HTTP(S) otherwise opens in the system browser. */
+typedef int (*KaonLinkFn)(KaonWindow window, const char *url, void *user);
+KaonResult KaonWindow_SetLinkHandler(KaonWindow window, KaonLinkFn callback, void *user);
 
 /* Immutable, thread-safe images. Each creation, Retain and GetIcon returns
  * a separate handle to release. SetIcon keeps a reference and accepts zero

@@ -5,6 +5,12 @@ using System.Runtime.InteropServices;
 
 namespace Kaon;
 
+public sealed class LinkActivatedEventArgs(Uri uri) : EventArgs
+{
+    public Uri Uri { get; } = uri;
+    public bool Handled { get; set; }
+}
+
 /// <summary>Resolves paths under app:/// from application code, embedded
 /// resources and then the optional directory, in that order.</summary>
 public sealed class ApplicationResources
@@ -90,5 +96,119 @@ public sealed partial class Application
         {
             app._lifecycleFailure ??= ExceptionDispatchInfo.Capture(error);
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int ActivateLink(WindowHandle handle, byte* url, void* user)
+    {
+        Application app = _current!;
+        try
+        {
+            Window window = app._windows.First((Window item) => item.Handle == handle);
+            return window.RaiseLink(new Uri(Utf8.Decode(url)!, UriKind.Absolute)) ? 1 : 0;
+        }
+        catch (Exception error)
+        {
+            app.HandleException(error);
+            return 1;
+        }
+    }
+}
+
+public sealed partial class Window
+{
+    public event Action? DocumentLoaded;
+    public event Action<LinkActivatedEventArgs>? LinkActivated;
+
+    internal void RaiseDocumentLoaded()
+    {
+        Document.ReleaseTree();
+        Document = new(this, Native.KaonWindow_GetDocument(Handle));
+        DocumentLoaded?.Invoke();
+    }
+
+    internal bool RaiseLink(Uri url)
+    {
+        LinkActivatedEventArgs args = new(url);
+        LinkActivated?.Invoke(args);
+        return args.Handled;
+    }
+
+    public unsafe Uri Url
+    {
+        get
+        {
+            CheckAlive();
+            nuint length = Native.KaonWindow_GetUrl(Handle, null, 0);
+            byte[] buffer = new byte[checked((int)length + 1)];
+            fixed (byte* bytes = buffer)
+            {
+                Native.KaonWindow_GetUrl(Handle, bytes, (nuint)buffer.Length);
+                return new(Utf8.Decode(bytes)!, UriKind.Absolute);
+            }
+        }
+    }
+
+    /// <summary>Loads trusted HTML. Relative links use baseUrl or app:///.</summary>
+    public unsafe void LoadHtml(string html, string? baseUrl = null)
+    {
+        CheckAlive();
+        fixed (byte* text = Utf8.Encode(html, stackalloc byte[Utf8.BufferSize]))
+        fixed (byte* url = Utf8.Encode(baseUrl ?? "app:///", stackalloc byte[Utf8.BufferSize]))
+            Application.CompleteLifecycle(Native.KaonWindow_LoadHtml(Handle, text, url));
+    }
+
+    /// <summary>Resolves relative paths against the current working directory.</summary>
+    public unsafe void LoadFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        CheckAlive();
+        fixed (byte* bytes = Utf8.Encode(path, stackalloc byte[Utf8.BufferSize]))
+            Application.CompleteLifecycle(Native.KaonWindow_LoadFile(Handle, bytes));
+    }
+
+    /// <summary>Loads an application resource or local file, resolving relative URLs against this page.</summary>
+    public unsafe void Navigate(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        CheckAlive();
+        fixed (byte* bytes = Utf8.Encode(url, stackalloc byte[Utf8.BufferSize]))
+            Application.CompleteLifecycle(Native.KaonWindow_Navigate(Handle, bytes));
+    }
+
+    public bool CanGoBack
+    {
+        get
+        {
+            CheckAlive();
+            return Native.KaonWindow_CanGoBack(Handle) != 0;
+        }
+    }
+
+    public bool CanGoForward
+    {
+        get
+        {
+            CheckAlive();
+            return Native.KaonWindow_CanGoForward(Handle) != 0;
+        }
+    }
+
+    public void GoBack()
+    {
+        CheckAlive();
+        Application.CompleteLifecycle(Native.KaonWindow_GoBack(Handle));
+    }
+
+    public void GoForward()
+    {
+        CheckAlive();
+        Application.CompleteLifecycle(Native.KaonWindow_GoForward(Handle));
+    }
+
+    public void Reload()
+    {
+        CheckAlive();
+        Application.CompleteLifecycle(Native.KaonWindow_Reload(Handle));
     }
 }

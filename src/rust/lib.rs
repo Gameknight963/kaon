@@ -95,6 +95,7 @@ mod lifecycle;
 use lifecycle::quit;
 
 struct Window {
+    navigation: navigation::Navigation,
     view: lifecycle::Presentation,
     settings: window::Settings,
     document: Handle,
@@ -208,30 +209,18 @@ unsafe extern "C" fn create_window(
                 return Handle::default();
             };
             let settings = window::Settings::new(title);
-            let mut dom = HtmlDocument::from_html(
-                html,
-                blitz_dom::DocumentConfig {
-                    html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
-                    base_url: Some("app:///".to_owned()),
-                    net_provider: Some(std::sync::Arc::new(resources::LocalResources {
-                        app: app_id,
-                        allow_files: false,
-                    })),
-                    ..Default::default()
-                },
-            )
-            .into_inner();
-            let mut state = DocumentState::default();
-            state.controls.initialize(&mut dom);
-            dom.set_viewport(settings.viewport());
-            let root = dom.root_element().id;
-            styles::initialize(&mut dom, root);
+            let Ok((navigation, dom, state)) =
+                navigation::Navigation::initial(app_id, html, settings.viewport())
+            else {
+                return Handle::default();
+            };
             let id = Handle::new();
             app.windows.insert(
                 id,
                 Window {
                     view: Default::default(),
                     settings,
+                    navigation,
                     document: Handle::new(),
                     dom: Rc::new(RefCell::new(dom)),
                     state,
@@ -387,6 +376,7 @@ mod element;
 mod events;
 mod forms;
 mod images;
+mod navigation;
 mod page;
 mod post;
 mod resources;

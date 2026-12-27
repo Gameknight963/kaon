@@ -3,6 +3,12 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
+
+extern "C" void KaonDesktop_OpenBrowser(const wchar_t *url)
+{
+    ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+}
 
 extern "C" void KaonDesktop_SetOwner(void *handle, void *owner)
 {

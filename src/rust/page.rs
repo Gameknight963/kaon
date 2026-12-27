@@ -218,13 +218,19 @@ impl Shell {
             self.blitz.windows.insert(view.window_id(), view);
         }
         for (&id, &window) in &self.handles {
-            let renderer = APP.with_borrow_mut(|a| {
+            let (next, renderer) = APP.with_borrow_mut(|a| {
                 let w = a.windows.get_mut(&window).unwrap();
-                std::mem::take(&mut w.view.reset_renderer).then(|| w.settings.renderer())
+                (
+                    std::mem::take(&mut w.navigation.swap).then(|| w.dom.clone()),
+                    std::mem::take(&mut w.view.reset_renderer).then(|| w.settings.renderer()),
+                )
             });
             let Some(view) = self.blitz.windows.get_mut(&id) else {
                 continue;
             };
+            if let Some(dom) = next {
+                view.replace_document(Box::new(Page { window, dom }), false);
+            }
             if let Some(renderer) = renderer {
                 view.suspend();
                 view.renderer = renderer;

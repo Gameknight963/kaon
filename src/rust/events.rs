@@ -457,7 +457,10 @@ impl EventHandler for Native {
                 canceled
             }
         });
-        if cancel {
+        let link = !cancel
+            && matches!(event.data, DomEventData::Click(_))
+            && navigation::activate(self.0, document, chain);
+        if cancel || link {
             // The driver only suppresses cancelable defaults. A composition
             // edit is noncancelable to script, but the editor must still
             // honor readonly/disabled. Listeners have already seen its flags.

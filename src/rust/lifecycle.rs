@@ -9,6 +9,7 @@ pub(super) enum Event {
     Closed,
     Exited,
     Hidden,
+    DocumentLoaded,
 }
 
 type Callback = extern "C" fn(Event, Handle, *mut c_void) -> c_int;

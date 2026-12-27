@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Kaon;
 
-internal enum LifecycleEvent { Quitting, Closing, Closed, Exited, Hidden }
+internal enum LifecycleEvent { Quitting, Closing, Closed, Exited, Hidden, DocumentLoaded }
 
 internal static unsafe partial class Native
 {

@@ -120,3 +120,31 @@ pub(super) fn sync_owners() {
         }
     }
 }
+
+// Called only for a resolved HTTP(S) URL after the link handler declined it.
+// Pass the URL as one argument, without interpreting it as a shell command.
+pub(super) fn open_browser(url: &str) {
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            fn KaonDesktop_OpenBrowser(url: *const u16);
+        }
+        let wide: Vec<u16> = url.encode_utf16().chain([0]).collect();
+        unsafe {
+            KaonDesktop_OpenBrowser(wide.as_ptr());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        if let Ok(mut child) = std::process::Command::new(program).arg(url).spawn() {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+}

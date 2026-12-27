@@ -28,7 +28,9 @@ internal static partial class Program
     {
         try
         {
-            if (args is ["--ui-main"] or ["--ui-explicit"])
+            if (args is ["--ui-navigation"])
+                UiNavigation();
+            else if (args is ["--ui-main"] or ["--ui-explicit"])
                 UiLifetime(args[0] == "--ui-explicit");
             else if (args is ["--ui-forms"])
                 UiForms();

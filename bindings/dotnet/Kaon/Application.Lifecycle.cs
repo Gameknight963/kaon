@@ -24,6 +24,7 @@ public sealed partial class Application
 
     internal unsafe void Register(Window window)
     {
+        Native.KaonWindow_SetLinkHandler(window.Handle, &ActivateLink, null).Check();
         _windows.Add(window);
     }
 
@@ -55,6 +56,11 @@ public sealed partial class Application
                     Window window = app._windows.First((Window item) => item.Handle == handle);
                     if (kind == LifecycleEvent.Closing)
                         return window.RaiseClosing() ? 1 : 0;
+                    if (kind == LifecycleEvent.DocumentLoaded)
+                    {
+                        window.RaiseDocumentLoaded();
+                        return 0;
+                    }
                     window.EndDialog();
                     if (kind == LifecycleEvent.Closed)
                     {
